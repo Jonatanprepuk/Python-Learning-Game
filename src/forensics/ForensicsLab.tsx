@@ -1,159 +1,256 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { CodeEditor } from '../editor/CodeEditor'
-import { PACKETS, SOURCES, LOGS, freshInvestigation, formatBytes } from './case'
-import type { InvestigationState, Packet } from './case'
-import { STAGES } from './stages'
-import { LESSONS } from './lessons'
-import { FORENSICS_HELPERS } from './python'
-import { compileDisplayFilter } from './displayFilter'
-import { STORAGE_KEY, restoreInvestigation, applyEvents } from './state'
-import { evidenceIds, isAvailableEvidence, reviewInvestigation } from './grading'
-import { MaterialView, PacketView, ConversationView, LogsView, JournalView, NotesView, ReportView } from './LabViews'
+import { useEffect, useMemo, useState } from 'react'
+import { CAPTURES, CASE_ID, EXCERPTS, STUDIO } from './caseData'
+import { ALL_EVIDENCE, LEVELS, MAIN_LEVELS, POINTS, rankFor, shuffled } from './levels'
+import type { Answer, Level, Question, Tool } from './levels'
+import { BoardWorkspace, DocumentsWorkspace, PacketWorkspace, PythonWorkspace } from './Workspaces'
 import { useForensicsRunner } from './useForensicsRunner'
 import './forensics.css'
 
-type View = 'material' | 'packets' | 'conversations' | 'timeline' | 'logs' | 'notes' | 'journal' | 'report'
-const VIEWS: { id: View; label: string }[] = [
-  { id: 'material', label: 'Material' }, { id: 'packets', label: 'Paket' },
-  { id: 'conversations', label: 'Konversationer' }, { id: 'timeline', label: 'Tidslinje' },
-  { id: 'logs', label: 'Loggar' }, { id: 'notes', label: 'Labblogg' },
-  { id: 'journal', label: 'Bevisjournal' }, { id: 'report', label: 'Rapport' }
-]
-const stageViews: View[] = ['material', 'material', 'material', 'packets', 'timeline', 'report', 'report']
-function load() { try { return restoreInvestigation(localStorage.getItem(STORAGE_KEY)) } catch { return freshInvestigation() } }
+const STORAGE_KEY = 'csa-forensik:ir-2611:v1'
+
+interface Progress {
+  started: boolean
+  /** level id → base points awarded when the level was cleared */
+  cleared: Record<string, number>
+  /** `${level}:${question}` → true */
+  correct: Record<string, true>
+  hints: Record<string, number>
+  codes: Record<string, string>
+}
+const EMPTY: Progress = { started: false, cleared: {}, correct: {}, hints: {}, codes: {} }
+
+function loadProgress(): Progress {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    return raw ? { ...EMPTY, ...JSON.parse(raw) } : EMPTY
+  } catch { return EMPTY }
+}
+
+const TOOL_LABELS: Record<Tool, string> = { paket: 'Paketvisare', python: 'Python', dokument: 'Dokument', bevis: 'Bevistavla' }
+
+function isUnlocked(level: Level, progress: Progress) {
+  if (level.bonus) return Boolean(level.unlockAfter && progress.cleared[level.unlockAfter] !== undefined)
+  const index = MAIN_LEVELS.findIndex(l => l.id === level.id)
+  return index === 0 || progress.cleared[MAIN_LEVELS[index - 1].id] !== undefined
+}
+
+function levelPoints(level: Level, progress: Progress) {
+  const bonus = level.questions.filter(q => q.bonus && progress.correct[`${level.id}:${q.id}`]).length * POINTS.bonus
+  return (progress.cleared[level.id] ?? 0) + bonus
+}
 
 export function ForensicsLab({ onBack }: { onBack: () => void }) {
-  const [state, setState] = useState<InvestigationState>(load)
-  const [view, setView] = useState<View>(() => stageViews[load().stage - 1])
-  const [sourceId, setSourceId] = useState(SOURCES[0].id)
-  const [captureId, setCaptureId] = useState('all')
-  const [resultIds, setResultIds] = useState<string[] | null>(null)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [filterText, setFilterText] = useState('')
-  const [activeFilter, setActiveFilter] = useState('')
-  const [filterError, setFilterError] = useState('')
-  const [notice, setNotice] = useState('')
-  const [hintLevel, setHintLevel] = useState(0)
-  const [instructionsOpen, setInstructionsOpen] = useState(true)
-  const [resetOpen, setResetOpen] = useState(false)
-  const [timelineHost, setTimelineHost] = useState('')
-  const [logResultIds, setLogResultIds] = useState<string[] | null>(null)
-  const [storageProblem, setStorageProblem] = useState(false)
-  const runToken = useRef(0)
+  const [progress, setProgress] = useState<Progress>(loadProgress)
+  const [levelId, setLevelId] = useState(() => {
+    const p = loadProgress()
+    return MAIN_LEVELS.find(level => p.cleared[level.id] === undefined && isUnlocked(level, p))?.id ?? 'L0'
+  })
+  const [chosenTool, setTool] = useState<Tool>('paket')
+  const [celebrate, setCelebrate] = useState<{ level: Level; points: number } | null>(null)
+  const [confirmReset, setConfirmReset] = useState(false)
   const runner = useForensicsRunner()
-  const busy = runner.phase === 'running'
-  const stage = STAGES[state.stage - 1]
-  const lesson = LESSONS[state.stage - 1]
-  const codeKey = `${state.stage}:${state.mode}`
-  const code = state.codes[codeKey] ?? stage[state.mode]
-  const pinned = evidenceIds(state.report.evidence)
-  const available = useMemo(() => PACKETS.filter(packet => state.collected.includes(packet.source_id)), [state.collected])
-  const rows = useMemo(() => {
-    const ids = resultIds ? new Set(resultIds) : null
-    const predicate = compileDisplayFilter(activeFilter)
-    return available.filter(packet => (!ids || ids.has(packet.id)) && (captureId === 'all' || captureId === packet.source_id) && predicate(packet))
-  }, [available, resultIds, captureId, activeFilter])
-  const selected = rows.find(packet => packet.id === selectedId)
-  const logs = LOGS.filter(row => state.collected.includes(row.source_id) && (!logResultIds || logResultIds.includes(row.id)))
 
-  useEffect(() => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); setStorageProblem(false) }
-    catch { setStorageProblem(true) }
-  }, [state])
-  useEffect(() => () => { runToken.current += 1 }, [])
+  const level = LEVELS.find(l => l.id === levelId) ?? LEVELS[0]
+  const tool = level.tools.includes(chosenTool) ? chosenTool : level.tools[0]
+  const total = LEVELS.reduce((sum, l) => sum + levelPoints(l, progress), 0)
+  const unlockedCards = ALL_EVIDENCE.filter(card => LEVELS.some(l => progress.cleared[l.id] !== undefined && l.evidence?.includes(card)))
+  const code = progress.codes[level.id] ?? level.starterCode ?? ''
+  const finished = progress.cleared.L7 !== undefined
 
-  function update(changes: Partial<InvestigationState>) {
-    setState(previous => ({ ...previous, ...changes, reviewed: undefined }))
-  }
-  function changeStage(id: number) {
-    if (busy) return
-    setState(previous => ({ ...previous, stage: id }))
-    setView(stageViews[id - 1]); setHintLevel(0); setNotice(''); runner.clearView()
-  }
-  function clearSelection() {
-    setResultIds(null); setCaptureId('all'); setFilterText(''); setActiveFilter(''); setFilterError(''); setSelectedId(null)
-  }
-  function applyFilter() {
-    try { compileDisplayFilter(filterText); setActiveFilter(filterText); setFilterError(''); setSelectedId(null) }
-    catch (error) { setFilterError(error instanceof Error ? error.message : String(error)) }
-  }
-  function follow(packet: Packet) {
-    clearSelection()
-    const expression = packet.protocol === 'DNS' ? `ip.addr == ${packet.src} && dns` : `tcp.stream == ${packet.stream}`
-    setFilterText(expression); setActiveFilter(expression); setSelectedId(packet.id); setTimelineHost(packet.src.startsWith('10.20.') ? packet.src : packet.dst); setView('packets')
-    setNotice('Hela konversationen visas från dina insamlade filer. Inspektera även anslutningspaket och motsatt riktning.')
-  }
-  function pin(id: string) {
-    if (!isAvailableEvidence(id, state.collected)) { setNotice('Samla in denna källa innan du hänvisar till den.'); return }
-    const refs = [...new Set([...pinned, id])]
-    update({ report: { ...state.report, evidence: refs.join(', ') } })
-    setNotice(`${id} sparat som bevisreferens. Det är du som motiverar vad spåret visar.`)
-  }
-  async function run() {
-    const token = ++runToken.current
-    setNotice('')
-    const outcome = await runner.run(code, state)
-    if (token !== runToken.current) return
-    // Preserve completed operations even if a later statement fails. No event
-    // in this path checks the learner's candidate against the solution.
-    setState(previous => applyEvents(previous, outcome.events))
-    const lastPackets = outcome.events.filter(event => event.packets).slice(-1)[0]
-    const logEvents = outcome.events.filter(event => event.kind === 'logs')
-    if (lastPackets?.packets) {
-      clearSelection(); setResultIds(lastPackets.packets.map(packet => packet.id))
-      setView(lastPackets.kind === 'timeline' ? 'timeline' : lastPackets.kind === 'conversations' ? 'conversations' : 'packets')
-    } else if (outcome.events.some(event => event.kind === 'conversations')) {
-      const packets = outcome.events.filter(event => event.packets).flatMap(event => event.packets ?? [])
-      if (packets.length) { clearSelection(); setResultIds(packets.map(packet => packet.id)) }
-      setView('conversations')
-    } else if (logEvents.length) setView('logs')
-    else if (outcome.events.some(event => ['preserved', 'collected'].includes(event.kind))) setView('material')
-    else if (outcome.events.some(event => event.kind === 'report_draft')) setView('report')
-    if (logEvents.length) setLogResultIds(logEvents.flatMap(event => event.records?.map(record => record.id) ?? []))
-    if (!outcome.error) setNotice('Experimentet är kört. Beskriv vad du ser och vilket urval du vill pröva härnäst.')
-  }
-  function reset() {
-    runToken.current++; runner.restart(); setState(freshInvestigation()); clearSelection()
-    setView('material'); setSourceId(SOURCES[0].id); setHintLevel(0); setLogResultIds(null)
-    setResetOpen(false); setInstructionsOpen(true); setTimelineHost(''); setNotice('Ett nytt labbärende är öppnat.')
-    window.history.replaceState(null, '', window.location.pathname + window.location.search)
-    window.scrollTo({ top: 0, behavior: 'auto' })
+  useEffect(() => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(progress)) } catch { /* storage unavailable */ } }, [progress])
+  useEffect(() => { setTool(level.tools[0]); runner.clear() }, [level.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const packets = useMemo(() => (level.dataset === 'kvall' ? CAPTURES.kvall.packets : level.dataset ? EXCERPTS[level.dataset] : []), [level.dataset])
+  const datasetLabel = level.dataset === 'intro' ? 'Utdrag: 6 paket' : level.dataset === 'byggserver' ? 'Utdrag: all trafik till och från BUILD-01 (10.0.0.5)' : CAPTURES.kvall.label
+
+  function markCorrect(question: Question) {
+    setProgress(previous => {
+      const correct = { ...previous.correct, [`${level.id}:${question.id}`]: true as const }
+      const requiredDone = level.questions.filter(q => !q.bonus).every(q => correct[`${level.id}:${q.id}`])
+      if (!requiredDone || previous.cleared[level.id] !== undefined) return { ...previous, correct }
+      const base = Math.max(POINTS.minimum, POINTS.level - POINTS.hint * (previous.hints[level.id] ?? 0))
+      setCelebrate({ level, points: base })
+      return { ...previous, correct, cleared: { ...previous.cleared, [level.id]: base } }
+    })
   }
 
-  const dataView = ['packets', 'conversations', 'timeline'].includes(view)
-  const first = rows[0]?.time ?? '—'
-  const last = rows[rows.length - 1]?.time ?? '—'
-  const timelineBytes = rows.filter(packet => packet.src === timelineHost).reduce((sum, packet) => sum + packet.payload_bytes, 0)
-  const output = runner.events.filter(event => event.kind === 'console')
+  function goTo(id: string) {
+    setCelebrate(null)
+    setLevelId(id)
+    window.scrollTo({ top: 0 })
+  }
 
-  return <div className="nv-lab">
-    <header className="nv-header"><a href={import.meta.env.BASE_URL} onClick={event => { event.preventDefault(); onBack() }}>← Till kursen</a><div className="nv-brand">N<span>_</span> <strong>NORDVERK</strong><span className="nv-brand-divider">/</span><span>FORENSIKLABB</span></div><span className="nv-case-id">NV-041 · UTBILDNINGSSIMULERING · UTC</span></header>
-    <main className="nv-shell">
-      <div className="nv-titlebar"><div><span className="nv-overline">DU ÄR NÄTVERKSSPECIALIST PÅ NORDVERK DESIGN</span><h1>Två dagar. Tre nät. Vad avviker?</h1></div><div className="nv-title-tools"><span>En labb att utforska i egen takt</span><button className="nv-link-button" onClick={() => setInstructionsOpen(open => !open)} aria-expanded={instructionsOpen}>{instructionsOpen ? 'Fäll ihop' : 'Visa'} labbinstruktionen</button></div></div>
-      <nav className="nv-stages" aria-label="Labbens moment">{STAGES.map(item => <button key={item.id} disabled={busy} className={state.stage === item.id ? 'is-active' : ''} aria-current={state.stage === item.id ? 'step' : undefined} onClick={() => changeStage(item.id)}><span>{String(item.id).padStart(2, '0')}</span>{item.label}</button>)}</nav>
-      <section className="nv-instruction"><div className="nv-task"><span className="nv-overline">MOMENT {stage.id} · {stage.phase.toUpperCase()} · CIRKA {stage.minutes}</span><h2>{stage.title}</h2>{instructionsOpen && <><p className="nv-story">{stage.message}</p><ol>{stage.tasks.map(task => <li key={task}>{task}</li>)}</ol></>}<p className="nv-deliverable"><strong>Att ta med vidare:</strong> {stage.deliverable}</p><div className="nv-task-actions">{state.stage > 1 && <button className="nv-link-button" disabled={busy} onClick={() => changeStage(state.stage - 1)}>← Föregående</button>}{state.stage < 7 && <button className="nv-button" disabled={busy} onClick={() => changeStage(state.stage + 1)}>Vidare till {STAGES[state.stage].label.toLowerCase()} →</button>}</div></div>{instructionsOpen && <aside className="nv-learn"><span className="nv-overline">LÄR DIG PÅ VÄGEN</span><h3>{lesson.title}</h3><p>{lesson.text}</p><details><summary>Ett experiment att börja med</summary><p>{lesson.experiment}</p></details><div className="nv-reflect"><strong>Fundera på</strong><p>{lesson.question}</p></div></aside>}</section>
-      <div className="nv-workbench">
-        <section id="nv-analysis" className="nv-analyzer" aria-label="Analysarbetsyta"><div className="nv-window-bar"><span className="nv-window-dots">● ● ●</span><strong>NV-041 / {VIEWS.find(item => item.id === view)?.label}</strong><span>{state.collected.length} av 9 källor insamlade</span></div><nav className="nv-tabs" aria-label="Arbetsvyer">{VIEWS.map(item => <button key={item.id} aria-pressed={view === item.id} onClick={() => setView(item.id)}>{item.label}{item.id === 'notes' && state.observations.length > 0 ? ` (${state.observations.length})` : ''}</button>)}</nav>
-          {dataView && <div className="nv-filterbar"><div className="nv-filter-row"><label htmlFor="nv-capture">Trafikfil</label><select id="nv-capture" value={captureId} onChange={event => { setCaptureId(event.target.value); setResultIds(null); setSelectedId(null) }}><option value="all">Alla insamlade trafikfiler</option>{SOURCES.filter(source => source.kind === 'capture' && state.collected.includes(source.id)).map(source => <option key={source.id} value={source.id}>{source.filename}</option>)}</select><button className="nv-link-button" onClick={clearSelection}>Visa alla insamlade</button></div><form onSubmit={event => { event.preventDefault(); applyFilter() }}><span className="nv-filter-symbol">⌕</span><input aria-label="Visningsfilter" value={filterText} onChange={event => setFilterText(event.target.value)} placeholder="Visningsfilter, t.ex. tls && tcp.len > 1000" spellCheck={false} /><button className="nv-button nv-button--primary" type="submit">Använd</button></form>{filterError && <p className="nv-inline-error" role="alert">{filterError}</p>}<div className="nv-filter-meta"><span>{rows.length} visade / {available.length} insamlade paket{resultIds ? ' · Pythonurval aktivt' : ''}{activeFilter ? ' · visningsfilter aktivt' : ''}</span><details><summary>Filterhjälp</summary><p>Stöder ip.addr, ip.src, ip.dst, tcp.port, tcp.stream, tcp.len, frame.len, frame.time samt tcp, tls, dns och http. Använd ==, !=, &gt;, &gt;=, &lt;, &lt;=, &amp;&amp;, || och parenteser. Texttider skrivs inom citattecken. Detta är ett begränsat utbildningsfilter.</p><code>ip.addr == 10.20.10.0/24 &amp;&amp; tls</code></details></div></div>}
-          <div className="nv-view">
-            {view === 'material' && <MaterialView state={state} selectedId={sourceId} onSelect={setSourceId} onOpen={id => { clearSelection(); const source = SOURCES.find(item => item.id === id)!; setCaptureId(source.kind === 'capture' ? id : 'all'); setLogResultIds(null); setView(source.kind === 'capture' ? 'packets' : 'logs') }} pinned={pinned} onPin={pin} />}
-            {view === 'packets' && <PacketView packets={rows} selected={selected} onSelect={packet => setSelectedId(packet.id)} onFollow={follow} pinned={pinned} onPin={pin} />}
-            {view === 'conversations' && <ConversationView packets={rows} onChoose={(src, dst) => { clearSelection(); const filter = `ip.addr == ${src} && ip.addr == ${dst}`; setActiveFilter(filter); setFilterText(filter); setTimelineHost(src); setView('packets') }} />}
-            {view === 'timeline' && <><div className="nv-timeline-summary"><div><span>Första paket i urvalet</span><strong>{first}</strong></div><div><span>Sista paket i urvalet</span><strong>{last}</strong></div><label>Summera TCP-nyttolast från<input aria-label="Källadress för summering" value={timelineHost} onChange={event => setTimelineHost(event.target.value)} placeholder="Din valda käll-IP" /><strong>{timelineHost ? `${timelineBytes.toLocaleString('sv-SE')} byte (${formatBytes(timelineBytes)})` : 'Välj en källa'}</strong></label></div><PacketView packets={rows} selected={selected} onSelect={packet => setSelectedId(packet.id)} onFollow={follow} pinned={pinned} onPin={pin} /></>}
-            {view === 'logs' && <><div className="nv-log-reset"><span>{logResultIds ? 'Träffar från senaste Python-uppslaget' : 'Alla insamlade loggar'}</span><button className="nv-link-button" onClick={() => setLogResultIds(null)}>Visa alla insamlade loggar</button></div><LogsView records={logs} onPin={pin} pinned={pinned} /></>}
-            {view === 'journal' && <JournalView state={state} />}
-            {view === 'notes' && <NotesView state={state} pinned={pinned} onChange={observations => update({ observations })} />}
-            {view === 'report' && <ReportView state={state} stage={state.stage} busy={busy} onUpdate={update} onSubmit={() => { setState(previous => ({ ...previous, reviewed: reviewInvestigation(previous) })); setNotice('Miras återkoppling finns under rapporten. Fortsätt gärna med ett nytt experiment.') }} />}
-          </div>
-          <div className="nv-statusbar" role="status"><span className={busy ? 'nv-running-dot' : ''}>●</span><p>{busy ? runner.events.slice(-1)[0]?.message ?? 'Python undersöker ditt urval…' : notice || 'Utforska materialet. Ingen hypotes bedöms innan du ber om en genomgång.'}</p></div>
-        </section>
-        <aside className="nv-python-panel" aria-label="Pythonverkstad"><div className="nv-python-top"><span>PYTHONVERKSTAD</span><span>moment_{state.stage}.py</span></div><div className="nv-code-modes" aria-label="Kodstöd"><button aria-pressed={state.mode === 'guided'} disabled={busy} onClick={() => update({ mode: 'guided' })}>Färdiga verktyg</button><button aria-pressed={state.mode === 'independent'} disabled={busy} onClick={() => update({ mode: 'independent' })}>Skriv mer själv</button></div><p className="nv-code-guidance">{state.mode === 'guided' ? 'Börja med kodmallen. Ändra värden och använd färdiga funktioner; du får redigera all kod.' : 'Skriv egna loopar, villkor och beräkningar. Samma paket och funktioner finns tillgängliga. Dina två kodversioner sparas separat.'}</p><div className="nv-runbar"><button className="nv-button nv-button--primary" disabled={runner.phase !== 'ready'} onClick={run}>{busy ? 'Undersöker…' : runner.phase === 'loading' ? 'Laddar Python…' : '▶ Kör experimentet'}</button>{busy ? <button className="nv-link-button" onClick={() => { runToken.current++; runner.restart(); setNotice('Körningen avbruten. Dina tidigare anteckningar finns kvar.') }}>Avbryt</button> : <button className="nv-link-button" onClick={() => update({ codes: { ...state.codes, [codeKey]: stage[state.mode] } })}>Återställ mall</button>}</div><div className="nv-result-note"><p>{busy ? "Experimentet körs i Python…" : runner.events.length ? runner.events[runner.events.length - 1].message : "Urval och loggträffar visas i arbetsytan."}</p><a href="#nv-analysis">Visa arbetsytan ↓</a></div><div className="nv-editor"><CodeEditor value={code} onChange={value => update({ codes: { ...state.codes, [codeKey]: value } })} highlightedLine={runner.line} readOnly={busy} /></div>
-          {runner.error && <div className="nv-python-error" role="alert"><strong>Koden behöver justeras{runner.line ? ` · rad ${runner.line}` : ''}</strong><p>{runner.error}</p>{runner.phase === 'error' && <button className="nv-link-button" onClick={runner.restart}>Starta om Python</button>}</div>}
-          <div className="nv-output"><span className="nv-overline">UTSKRIFT / EGNA BERÄKNINGAR</span><pre>{output.map(event => event.message).join('') || 'Använd print(...) för att undersöka värden.\nResultat är observationer, inte rätt/fel.'}</pre></div><div className="nv-hints"><button className="nv-link-button" onClick={() => setHintLevel(value => Math.min(value + 1, stage.hints.length))}>Ge mig {hintLevel ? 'ytterligare ' : ''}stöd för nästa experiment</button>{stage.hints.slice(0, hintLevel).map(hint => <p key={hint}>{hint}</p>)}</div><details className="nv-tools-help"><summary>Verktygsreferens och paketfält</summary><p>load_packets(["CAP-K-04"]) läser arbetskopior. Utelämna listan för alla insamlade trafikfiler.</p><p>filter_packets(...), show_packets(...), show_conversations(...), show_timeline(...) och lookup("DHCP" | "DNS" | "Drift", söktext) hjälper dig att undersöka.</p><p>Varje paket är en dictionary: id, no, source_id, network, time, src, dst, src_port, dst_port, protocol, length, payload_bytes, stream, flags och info.</p><p>Färdiga verktyg använder samma data som din egen kod. Ändra kopior i Python för egna beräkningar, men visa oförändrade originalposter med show_packets.</p><details><summary>Läs hjälpfunktionernas Python</summary><pre>{FORENSICS_HELPERS}</pre></details></details>
-        </aside>
+  const nextLevel = (from: Level): Level | undefined => {
+    const main = from.bonus ? MAIN_LEVELS.find(l => progress.cleared[l.id] === undefined) : MAIN_LEVELS[MAIN_LEVELS.findIndex(l => l.id === from.id) + 1]
+    return main ?? LEVELS.find(l => l.bonus && l.id !== from.id && progress.cleared[l.id] === undefined && isUnlocked(l, progress))
+  }
+
+  if (!progress.started) return <div className="ir-lab"><StartScreen onStart={() => setProgress(p => ({ ...p, started: true }))} onBack={onBack} /></div>
+
+  return <div className="ir-lab">
+    <header className="ir-header">
+      <a href={import.meta.env.BASE_URL} onClick={e => { e.preventDefault(); onBack() }}>← Kursen</a>
+      <div className="ir-brand"><span className="ir-brand__mark">IR</span><div><strong>Incidentteamet</strong><span>{STUDIO} · ärende {CASE_ID}</span></div></div>
+      <div className="ir-score"><span>{rankFor(total)}</span><strong>{total} p</strong></div>
+    </header>
+
+    <div className="ir-layout">
+      <nav className="ir-rail" aria-label="Nivåer">
+        <span className="ir-overline">Utredningen</span>
+        <ol>{MAIN_LEVELS.map(l => <LevelLink key={l.id} level={l} active={l.id === level.id} progress={progress} onSelect={goTo} />)}</ol>
+        <span className="ir-overline">Extrauppdrag</span>
+        <ol>{LEVELS.filter(l => l.bonus).map(l => <LevelLink key={l.id} level={l} active={l.id === level.id} progress={progress} onSelect={goTo} />)}</ol>
+        <div className="ir-register">
+          <span className="ir-overline">Bevisregister · {unlockedCards.length}</span>
+          {unlockedCards.length ? <ul>{unlockedCards.map(card => <li key={card.id}><code>{card.id}</code> {card.text}</li>)}</ul> : <p className="ir-muted">Bevis du hittar hamnar här.</p>}
+        </div>
+        {confirmReset
+          ? <div className="ir-reset"><p>All poäng och kod raderas.</p><button className="ir-btn ir-btn--danger" onClick={() => { setProgress({ ...EMPTY, started: true }); setConfirmReset(false); goTo('L0') }}>Ja, börja om</button><button className="ir-btn" onClick={() => setConfirmReset(false)}>Avbryt</button></div>
+          : <button className="ir-link ir-reset-link" onClick={() => setConfirmReset(true)}>Börja om från början</button>}
+      </nav>
+
+      <section className="ir-brief" key={level.id}>
+        <span className="ir-overline">{level.bonus ? `Extrauppdrag ${level.label}` : `Nivå ${level.label} av ${MAIN_LEVELS.length - 1}`} · {level.concept} · ca {level.minutes} min</span>
+        <h1>{level.title}</h1>
+        <div className="ir-message">
+          <span className="ir-avatar">SE</span>
+          <div><strong>Sara Ek, incidentledare</strong>{level.briefing.map((p, i) => <p key={i}>{p}</p>)}</div>
+        </div>
+        <details className="ir-learn" open={progress.cleared[level.id] === undefined}>
+          <summary>Lär dig: {level.learn.title}</summary>
+          <p>{level.learn.text}</p>
+        </details>
+        <div className="ir-questions">
+          {level.questions.filter(q => q.type !== 'board').map(q => <QuestionCard key={q.id} question={q} done={Boolean(progress.correct[`${level.id}:${q.id}`])} onCorrect={() => markCorrect(q)} />)}
+          {level.questions.some(q => q.type === 'board') && <p className="ir-muted">Bygg upp ditt fall på bevistavlan till höger.</p>}
+        </div>
+        <Hints level={level} used={progress.hints[level.id] ?? 0} cleared={progress.cleared[level.id] !== undefined} onUse={() => setProgress(p => ({ ...p, hints: { ...p.hints, [level.id]: (p.hints[level.id] ?? 0) + 1 } }))} />
+        {progress.cleared[level.id] !== undefined && nextLevel(level) && <button className="ir-btn ir-btn--primary ir-next" onClick={() => goTo(nextLevel(level)!.id)}>Vidare till {nextLevel(level)!.title} →</button>}
+      </section>
+
+      <section className="ir-work" aria-label="Arbetsyta">
+        {level.tools.length > 1 && <div className="ir-tabs" role="tablist">{level.tools.map(t => <button key={t} role="tab" aria-selected={tool === t} className={tool === t ? 'is-active' : ''} onClick={() => setTool(t)}>{TOOL_LABELS[t]}</button>)}</div>}
+        <div className="ir-work__body">
+          {tool === 'paket' && <PacketWorkspace key={level.id} packets={packets} label={datasetLabel} suggestion={level.filterSuggestion} />}
+          {tool === 'python' && <PythonWorkspace
+            key={level.id}
+            code={code}
+            onChange={value => setProgress(p => ({ ...p, codes: { ...p.codes, [level.id]: value } }))}
+            onRun={() => runner.run(code)}
+            onReset={() => { setProgress(p => { const codes = { ...p.codes }; delete codes[level.id]; return { ...p, codes } }); runner.clear() }}
+            onRestart={runner.restart}
+            phase={runner.phase} events={runner.events} error={runner.error} errorLine={runner.errorLine} />}
+          {tool === 'dokument' && <DocumentsWorkspace />}
+          {tool === 'bevis' && <BoardWorkspace cards={unlockedCards} solved={finished} onSolved={() => markCorrect(level.questions[0])} />}
+        </div>
+      </section>
+    </div>
+
+    {celebrate && <Celebration level={celebrate.level} points={celebrate.points} total={total} next={nextLevel(celebrate.level)} onNext={id => goTo(id)} onClose={() => setCelebrate(null)} />}
+  </div>
+}
+
+function LevelLink({ level, active, progress, onSelect }: { level: Level; active: boolean; progress: Progress; onSelect: (id: string) => void }) {
+  const unlocked = isUnlocked(level, progress)
+  const cleared = progress.cleared[level.id] !== undefined
+  return <li>
+    <button className={`ir-level${active ? ' is-active' : ''}${cleared ? ' is-cleared' : ''}`} disabled={!unlocked} onClick={() => onSelect(level.id)} title={unlocked ? level.title : 'Låst'}>
+      <span className="ir-level__badge">{cleared ? '✓' : unlocked ? level.label : '🔒'}</span>
+      <span className="ir-level__text"><strong>{level.title}</strong><small>{level.concept}</small></span>
+      {cleared && <span className="ir-level__points">{levelPoints(level, progress)}</span>}
+    </button>
+  </li>
+}
+
+function QuestionCard({ question, done, onCorrect }: { question: Question; done: boolean; onCorrect: () => void }) {
+  const initial: Answer = question.type === 'multi' ? [] : question.type === 'order' ? shuffled(question.items ?? []) : ''
+  const [answer, setAnswer] = useState<Answer>(initial)
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
+  const [tries, setTries] = useState(0)
+
+  function check() {
+    if ((Array.isArray(answer) ? answer.length === 0 : !answer.trim())) { setMessage({ ok: false, text: 'Skriv eller välj ett svar först.' }); return }
+    if (question.check(answer)) {
+      setMessage({ ok: true, text: question.success ?? 'Rätt!' })
+      onCorrect()
+    } else {
+      setTries(t => t + 1)
+      setMessage({ ok: false, text: question.feedback?.(answer) ?? (question.type === 'order' ? 'Inte riktigt. Tänk på vad som måste hända först, innan datorn ens vet vart den ska ansluta.' : 'Inte rätt än. Undersök vidare, eller ta en ledtråd.') })
+    }
+  }
+
+  const move = (index: number, delta: number) => setAnswer(a => {
+    const list = [...(a as string[])]
+    const target = index + delta
+    if (target < 0 || target >= list.length) return list
+    ;[list[index], list[target]] = [list[target], list[index]]
+    return list
+  })
+
+  return <div className={`ir-question${done ? ' is-done' : ''}${question.bonus ? ' is-bonus' : ''}`}>
+    <div className="ir-question__head">
+      <span className="ir-tag">{question.bonus ? `Bonus +${POINTS.bonus}` : 'Uppdrag'}</span>
+      {done && <span className="ir-tag ir-tag--ok">✓ Löst</span>}
+      {!done && tries > 0 && <span className="ir-muted">{tries} försök</span>}
+    </div>
+    <p className="ir-question__prompt">{question.prompt}</p>
+    {!done && <form onSubmit={e => { e.preventDefault(); check() }}>
+      {question.type === 'text' && <input value={answer as string} onChange={e => setAnswer(e.target.value)} placeholder={question.placeholder} spellCheck={false} />}
+      {question.type === 'choice' && <div className="ir-options">{question.options!.map(o => <label key={o} className={`ir-option${answer === o ? ' is-on' : ''}`}><input type="radio" checked={answer === o} onChange={() => setAnswer(o)} /><span>{o}</span></label>)}</div>}
+      {question.type === 'multi' && <div className="ir-chips">{question.options!.map(o => { const on = (answer as string[]).includes(o); return <label key={o} className={`ir-chip${on ? ' is-on' : ''}`}><input type="checkbox" checked={on} onChange={() => setAnswer(a => on ? (a as string[]).filter(x => x !== o) : [...(a as string[]), o])} />{o}</label> })}</div>}
+      {question.type === 'order' && <ol className="ir-order">{(answer as string[]).map((item, i, list) => <li key={item}><span className="ir-order__n">{i + 1}</span><span className="ir-order__text">{item}</span><button type="button" aria-label="Flytta upp" disabled={i === 0} onClick={() => move(i, -1)}>↑</button><button type="button" aria-label="Flytta ner" disabled={i === list.length - 1} onClick={() => move(i, 1)}>↓</button></li>)}</ol>}
+      <button type="submit" className="ir-btn ir-btn--primary">Kontrollera</button>
+    </form>}
+    {done && question.type === 'order' && <ol className="ir-order ir-order--done">{question.items!.map((item, i) => <li key={item}><span className="ir-order__n">{i + 1}</span><span className="ir-order__text">{item}</span></li>)}</ol>}
+    {message && (!done || message.ok) && <p className={message.ok ? 'ir-success' : 'ir-error'} role="status">{message.text}</p>}
+  </div>
+}
+
+function Hints({ level, used, cleared, onUse }: { level: Level; used: number; cleared: boolean; onUse: () => void }) {
+  return <div className="ir-hints">
+    {level.hints.slice(0, used).map((hint, i) => <p key={i} className="ir-hint"><span>Ledtråd {i + 1}</span>{hint}</p>)}
+    {used < level.hints.length && <button className="ir-link" onClick={onUse}>{used ? 'Nästa ledtråd' : 'Behöver du en ledtråd?'}{!cleared && ` (−${POINTS.hint} p)`}</button>}
+  </div>
+}
+
+function Celebration({ level, points, total, next, onNext, onClose }: { level: Level; points: number; total: number; next?: Level; onNext: (id: string) => void; onClose: () => void }) {
+  const finale = level.id === 'L7'
+  const unlocked = LEVELS.filter(l => l.bonus && l.unlockAfter === level.id)
+  return <div className="ir-modal" role="dialog" aria-modal="true" aria-label={finale ? 'Fallet löst' : 'Nivå klarad'}>
+    <div className={`ir-modal__card${finale ? ' is-finale' : ''}`}>
+      <span className="ir-overline">{finale ? `Ärende ${CASE_ID}` : level.bonus ? 'Extrauppdrag' : `Nivå ${level.label}`}</span>
+      <h2>{finale ? 'Fallet är löst' : 'Nivå klarad'}</h2>
+      <p className="ir-modal__points">+{points} poäng <span>· totalt {total} p · {rankFor(total)}</span></p>
+      {level.evidence && <div className="ir-modal__evidence"><span>Nytt i bevisregistret</span>{level.evidence.map(card => <p key={card.id}><code>{card.id}</code> {card.text}</p>)}</div>}
+      {finale && <div className="ir-modal__debrief">
+        <p>Din rapport pekar ut <strong>LAPTOP-14</strong>, som hämtade konceptmaterial från byggservern 19:20, slog upp fildrop 19:41 och laddade upp 0,87 MB mellan 19:42 och 19:47. Läckan publicerades 21:05.</p>
+        <p>Det du inte kan säga är <em>vem</em> som satt vid datorn eller exakt <em>vad</em> som fanns i den krypterade trafiken. Nästa steg är att undersöka själva datorn och tala med personerna som hade tillgång till den. Det är där en riktig utredning skulle fortsätta.</p>
+      </div>}
+      {unlocked.length > 0 && <p className="ir-modal__unlock">Upplåst: {unlocked.map(l => `${l.label} ${l.title}`).join(', ')}</p>}
+      {!finale && level.questions.some(q => q.bonus) && <p className="ir-muted">Bonusfrågorna på nivån ger extrapoäng, och du kan svara på dem när som helst.</p>}
+      <div className="ir-modal__actions">
+        {next && <button className="ir-btn ir-btn--primary ir-btn--large" onClick={() => onNext(next.id)}>{next.bonus ? 'Extrauppdrag' : 'Nästa'}: {next.title} →</button>}
+        <button className="ir-btn" onClick={onClose}>{next ? 'Stanna kvar' : 'Stäng'}</button>
       </div>
-      <section className="nv-lab-summary"><div><span>Avgränsning</span><strong>{state.scope.networks.join(' · ') || 'Ingen sparad avgränsning ännu'}</strong></div><div><span>Arbetskopior / insamlade källor</span><strong>{state.preserved.length} / {state.collected.length}</strong></div><div><span>Prövade hypoteser</span><strong>{state.observations.length}</strong></div><div><span>Sparade bevisreferenser</span><strong>{pinned.length}</strong></div></section><details className="nv-history"><summary>Undersökningshistorik · {state.history.length} körda urval</summary>{state.history.slice().reverse().map((item, i) => <p key={`${item.time}-${i}`}><time>{item.time.slice(11, 19)}</time> {item.description}</p>)}</details>
-      <footer className="nv-footer"><span>{storageProblem ? 'Lokal lagring är inte tillgänglig. Dina ändringar finns kvar så länge sidan är öppen.' : 'Utkast och labblogg sparas i denna webbläsare.'} Alla företag, adresser och händelser i fallet är påhittade.</span><button className="nv-link-button" disabled={busy} onClick={() => setResetOpen(value => !value)}>Starta en ny labbomgång</button></footer>{resetOpen && <div className="nv-reset"><p>Detta tar bort denna labbomgångs kod, anteckningar och utkast. Den tidigare versionens sparade ärende påverkas inte.</p><button className="nv-button" onClick={() => setResetOpen(false)}>Behåll min labb</button><button className="nv-button nv-button--primary" onClick={reset}>Starta om labben</button></div>}
-    </main>
+    </div>
+  </div>
+}
+
+function StartScreen({ onStart, onBack }: { onStart: () => void; onBack: () => void }) {
+  return <div className="ir-start">
+    <a href={import.meta.env.BASE_URL} onClick={e => { e.preventDefault(); onBack() }}>← Kursen</a>
+    <div className="ir-start__card">
+      <span className="ir-overline">Ärende {CASE_ID} · Inkom 17 november 08:12</span>
+      <h1>Läckan av Projekt Aurora</h1>
+      <p className="ir-start__lead">Spelstudion {STUDIO} har arbetat i tre år på ett hemligt spel. I går kväll publicerades konceptbilder och story-dokument från spelet på ett forum. Någon har läckt dem.</p>
+      <p>Du ingår i incidentteamet som ska ta reda på hur materialet lämnade studion. Allt du har att gå på är fyra timmars inspelad nätverkstrafik, några loggar och de verktyg en riktig analytiker använder.</p>
+      <ul className="ir-start__facts">
+        <li><strong>8 nivåer</strong> som bygger på varandra, plus extrauppdrag</li>
+        <li><strong>100 poäng</strong> per nivå. Ledtrådar kostar 25, bonusfrågor ger 50</li>
+        <li><strong>Python</strong> används från nivå 3. Inga förkunskaper krävs</li>
+      </ul>
+      <button className="ir-btn ir-btn--primary ir-btn--large" onClick={onStart}>Öppna ärendet →</button>
+      <p className="ir-muted">Allt material är påhittat. Studion, personerna och adresserna finns inte på riktigt.</p>
+    </div>
   </div>
 }

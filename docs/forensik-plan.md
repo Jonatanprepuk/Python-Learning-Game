@@ -1,79 +1,68 @@
-# Forensiklabben — Nordverk Design
+# Forensikworkshop: Läckan av Projekt Aurora (IR-2611)
 
-Den första övningen är ersatt med en ny labb på branchen `Forensik`. Ingången är fortfarande `/Python-Learning-Game/forensik`, eller den diskreta länken under **Fler övningar** på kursens startsida.
+Ingång: `/Python-Learning-Game/forensik`, eller länken under **Fler övningar** på kursens startsida.
 
-## Pedagogisk riktning
+## Upplägg
 
-Deltagaren arbetar som nätverksspecialist på det påhittade företaget Nordverk Design. Kollegan Mira lämnar över två dagars trafik från kontor, studio och drift. Ett aggregerat kvällslarm behöver undersökas; det anger ingen säker källdator.
+Workshopen är för högstadiet och tar ungefär 60–80 minuter efter en föreläsning på cirka en timme. Ingen förkunskap i Python krävs.
 
-Labben är avsedd för cirka 60–90 minuter efter en introduktion. Deltagaren ska kunna lära sig under arbetet, ändra uppfattning och gå tillbaka. Den har ingen poängräkning eller automatisk rätt/fel-bedömning under undersökningen.
+Deltagarna ingår i ett incidentteam som utreder ett seriöst, påhittat fall. Hemligt material från spelstudion Ljusfall Studios kommande spel har läckt ut på ett forum. Incidentledaren Sara Ek briefar inför varje nivå. Tonen är professionell men lättläst.
 
-Varje moment innehåller:
+**Spelkänsla:**
 
-- En berättelse som förklarar varför uppgiften behövs.
-- Tre konkreta arbetssteg och ett tydligt förslag på vad som ska dokumenteras.
-- En kort begreppsförklaring, ett första experiment och en reflektionsfråga.
-- Stegvisa stödfrågor som föreslår nästa undersökning utan att ge en facitadress.
+- **Nivåer som låses upp** en i taget. Varje nivå avslutas med en svarskontroll, som en flagga i en CTF.
+- **Poäng:** 100 per nivå, minus 25 per ledtråd (minst 25). Bonusfrågor ger +50.
+- **Titel efter poäng:** från Analytiker under utbildning till Incidentansvarig.
+- **Bevisregister:** fylls på för varje klarad nivå och används på slutnivån.
+- **Riktad återkoppling** på vanliga fel, till exempel gårdagens dator eller mottagaren i stället för avsändaren.
+- **Framsteg sparas** i webbläsaren (`localStorage`). Nivå 0–4 bör alla hinna, och nivå 5–7 avslutar fallet. Extrauppdragen är till för de snabba.
 
-Alla moment går att läsa i valfri ordning. Materialåtkomst följer de praktiska förutsättningarna: en källa måste ha en verifierad arbetskopia innan den samlas in, och vara insamlad innan den kan analyseras.
+## Nivåer
 
-## Berättelsen och progressionen
+| # | Nivå | Begrepp | Verktyg | Svar |
+|---|---|---|---|---|
+| 0 | Läs ett paket | Paket, IP-adress, från/till | Paketvisare (6 paket) | Avsändare för paket 3 |
+| 1 | Byggservern | Anslutning i två riktningar, SMB | Paketvisare + dokument | Vilka datorer som hämtade från 10.0.0.5 |
+| 2 | Telefonkatalogen | DNS, visningsfilter | Hela inspelningen (3 497 paket) | fildrop.example → IP |
+| 3 | För många paket | Python: variabel, funktion, `len()` | Python | Antal paket till fildrop |
+| 4 | Vem satt där? | DHCP, IP ≠ dator ≠ person, tid | Python `slå_upp()` + dokument | Dator vid 19:42 (fälla: morgonens dator) |
+| 5 | Följ anslutningen | TCP-handskakning, tidslinje | Paketvisare + ordningspussel | Handskakningens ordning + SYN-tid |
+| 6 | Hur mycket? | Python: `for`-loop, summa | Python + dokument | Byte till fildrop; lockbete: större legitim uppladdning |
+| 7 | Fallrapporten | Bevis kontra gissning, rimlig slutsats | Bevistavla | Dator, bärande bevis, slutsats |
+| B1 | Manipulerat bevis? | SHA-256, bevisintegritet | Python | Vilken loggkopia som har ändrats |
+| B2 | Lösenord i klartext | HTTP kontra HTTPS | Paketvisare | Lösenordet i klartext |
+| B3 | Nya kontakter | Egen kod: mängder, villkor, jämföra med normalläget | Python | Antal nya externa adresser |
 
-| Moment | Deltagaren lär sig och gör | Underlag att ta med |
-| --- | --- | --- |
-| Identifiera | Läser överlämningen, formulerar en fråga och väljer första nät att jämföra. | Fråga och avgränsning som kan ändras. |
-| Säkra | Jämför SHA-256 på en bytekopia med Miras manifest och läser hanteringsjournalen. | Verifierade arbetskopior; källa, metod och tid. |
-| Samla | Väljer trafikfiler och kompletterande loggar, med föregående dag som jämförelse. | Spårbart undersökningsunderlag. |
-| Granska | Provar filter, läser paketfält, jämför kontakter mellan nät och dagar. | Minst två hypoteser med belägg och alternativa förklaringar. |
-| Analysera | Följer hela konversationer, summerar nyttolast och kontrollerar DHCP, DNS och driftloggar. | Tidslinje, rätt dator vid rätt tid och ett resonemang. |
-| Presentera | Skriver ett rapportutkast med sakuppgifter, bevis, motargument och osäkerhet. | Rapport att diskutera, inte ett omedelbart rättat svar. |
-| Åtgärda | Föreslår begränsning, nästa datakälla och förebyggande förändring. | En motiverad avvägning och avslutande labbgenomgång. |
+B2 låses upp efter nivå 2, B1 efter nivå 4 och B3 efter nivå 6.
 
-## Två sätt att använda Python
+## Python
 
-**Färdiga verktyg:** deltagaren börjar med fungerande mallar, ändrar fil-ID:n och filtervärden och använder exempelvis `filter_packets`, `lookup` och `show_timeline`.
+- Nivå 0–2 är helt utan kod.
+- Nivå 3 motiverar kod: det finns för många paket att klicka igenom. Eleven byter bara `?` mot en adress.
+- Nivå 4 kör en färdig funktion. Nivå 6 är första loopen, där eleven fyller i `___`.
+- Startkoden innehåller aldrig syntax som inte har introducerats ännu.
+- Verktygen har svenska namn och felmeddelanden skrivna för nybörjare: `ladda`, `filtrera`, `visa`, `slå_upp`, `filer`, `läs`, `hash_av`, `manifest`.
+- Paket är dictionaries med fälten `nr`, `tid`, `från`, `till`, `protokoll`, `storlek` och `info`.
 
-**Skriv mer själv:** deltagaren får glesare mallar och kan skriva loopar, villkor, jämförelser och beräkningar över samma paket. Båda kodversionerna sparas separat per moment. All kod får redigeras i båda lägena.
+## Koppling till föreläsningen
 
-Paket är dictionaries. Hjälpfunktionerna är vanlig Python i samma Pyodide-motor som det övriga spelet. De kan läsas i verktygsreferensen. Inga verkliga nätverksanslutningar görs.
+Föreläsningen kan följa nivåernas ordning:
 
-## Arbetsytan
+1. Vad är ett paket?
+2. IP-adresser och portar
+3. DNS
+4. DHCP
+5. TCP-handskakning
+6. Kryptering (TLS kontra HTTP)
+7. Hashvärden och bevisintegritet
+8. Vad nätverkstrafik kan och inte kan bevisa
 
-Den grafiska nätverkskartan är borttagen. Arbetsytan är inspirerad av Wiresharks paketlista, paketdetaljer och bytevy:
+## Kod
 
-- Materialförteckning över sex trafikfiler och tre loggkällor.
-- 1 712 syntetiska paket med rimliga ramstorlekar, beständiga ID:n, tider och protokollfält.
-- Valbar trafikfil och ett begränsat Wireshark-liknande visningsfilter.
-- Paketdetaljer som förklarar exempelvis SYN, ACK, källadress, destination och TCP-nyttolast.
-- Bytevy som visar samma syntetiska rambyte som finns i arbetskopian.
-- Konversationer som jämför utgående kontakter per dag och motpart.
-- Tidslinje, kompletterande loggar, bevisjournal, labblogg och rapport.
+- Fall och syntetisk trafik: `src/forensics/caseData.ts`. Trafiken genereras deterministiskt, och svaren räknas ut ur datan.
+- Nivåer, svarskontroller, ledtrådar, bevis och slutbedömning: `src/forensics/levels.ts`.
+- Python-verktyg och felöversättning: `src/forensics/python.ts`. Pyodide körs i `worker.ts` och `useForensicsRunner.ts`.
+- Visningsfilter i Wireshark-stil: `displayFilter.ts`.
+- UI: `ForensicsLab.tsx`, `Workspaces.tsx`, `forensics.css`.
 
-Visningsfilter ändrar urvalet, inte originalmaterialet. Tomma urval förklaras som något att undersöka vidare, inte som felaktiga svar. Radfärger anger protokoll och markerar ingen trafik som farlig.
-
-## Reflektion och återkoppling
-
-Stora legitima flöden finns i materialet. Den som väljer största överföringen behöver jämföra med föregående dag och planerad verksamhet. Ett dynamiskt adresslån gör att rätt tidpunkt behövs för att identifiera datorn.
-
-Deltagaren väljer själv vilka spår som ska sparas. Labbloggen skiljer hypotes, belägg och alternativ förklaring. Det finns ingen automatisk överföring av facitsvar till senare moment.
-
-När deltagaren väljer **Be Mira om återkoppling** granskas sakuppgifter, källhantering, bevisreferenser och åtgärdsval. Återkopplingen pekar på vad som kan styrkas och vad som behöver undersökas vidare, utan betyg eller poäng. Den kontrollerar att resonemang finns, men bedömer inte fritextens kvalitet. Resonemangen och de avslutande diskussionsfrågorna är avsedda för en gemensam genomgång.
-
-Arbetet kan fortsätta efter återkopplingen. En ny omgång kan startas separat. Version 2 använder en egen lagringsnyckel och skriver inte över den första prototypens sparade ärende.
-
-## Utveckling och verifiering
-
-- Fall, ramar, loggar och manifest: `src/forensics/case.ts` och `hashes.json`.
-- Instruktioner och kodstöd: `stages.ts`; begrepp och experiment: `lessons.ts`.
-- Pythonverktyg: `python.ts`; slutlig återkoppling: `grading.ts`.
-- Filtrering: `displayFilter.ts`; lagring och händelser: `state.ts`.
-- UI: `ForensicsLab.tsx`, `LabViews.tsx`, `forensics.css`.
-
-Kör `npm run dev`, `npm run test:forensics` och `npm run build`. Om det syntetiska materialet avsiktligt ändras, uppdatera Miras kontrollsummor med `node scripts/refresh-forensics-hashes.mjs`. Tester kontrollerar oberoende att manifestet stämmer mot filernas byte.
-
-Pyodide laddas från projektets befintliga CDN. Binärfilerna är syntetiska PCAP-behållare med Ethernet/IPv4-ramar; avkodade TLS-fält i labben är pedagogiska fixturedata, inte en fullständig TLS-dissektor eller importfunktion för godtyckliga PCAP-filer. Ramstorlek, TCP-nyttolast och filinnehåll ska hållas isär i undervisningen.
-
-## Referenser
-
-- [Wireshark: paketlistan](https://www.wireshark.org/docs/wsug_html_chunked/ChUsePacketListPaneSection.html) beskriver kopplingen mellan paketlista, detaljer och bytevy.
-- [NIST SP 800-86](https://nvlpubs.nist.gov/nistpubs/legacy/sp/nistspecialpublication800-86.pdf) ger stöd för bevarande, insamling, granskning, analys och rapportering. De sju labbmomenten är en pedagogisk indelning utifrån användarens föreslagna process, inte ett påstående om att NIST använder exakt samma sju steg.
+Kör `npm run test:forensics`. Testet kör även varje nivås tänkta Python-lösning i CPython om `python3` finns. Kör också `npm run build`.

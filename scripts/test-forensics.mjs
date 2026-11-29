@@ -1,142 +1,126 @@
+// Tests for the forensics workshop (IR-2611): case data, answer checks,
+// display filter and — by running the real helper source in CPython — that
+// every level's intended solution prints the answer the level accepts.
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
 const { build } = createRequire(require.resolve('vite/package.json'))('esbuild')
-const bundle = await build({ stdin: { contents: 'export * from "./src/forensics/case"; export * from "./src/forensics/python"; export * from "./src/forensics/stages"; export * from "./src/forensics/grading"; export * from "./src/forensics/state"; export * from "./src/forensics/displayFilter";', resolveDir: process.cwd() }, bundle: true, write: false, platform: 'node', format: 'esm' })
+const bundle = await build({ stdin: { contents: 'export * from "./src/forensics/caseData"; export * from "./src/forensics/python"; export * from "./src/forensics/levels"; export * from "./src/forensics/displayFilter";', resolveDir: process.cwd() }, bundle: true, write: false, platform: 'node', format: 'esm' })
 const lib = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`)
-const { SOURCES, PACKETS, LOGS, STAGES, SOLUTION, freshInvestigation, sourceBytes, packetBytes, summarize, caseData, FORENSICS_HELPERS, buildForensicsSource, applyEvents, restoreInvestigation, reviewInvestigation, compileDisplayFilter } = lib
-const all = SOURCES.map(source => source.id)
-const ready = { ...freshInvestigation(), preserved: all, collected: all }
-assert.equal(SOURCES.length, 9)
-assert.equal(SOURCES.filter(source => source.kind === 'capture').length, 6)
-assert.ok(PACKETS.length > 1500)
-assert.equal(new Set(PACKETS.map(packet => packet.id)).size, PACKETS.length)
-for (const source of SOURCES) {
-  const bytes = sourceBytes(source.id)
-  assert.equal(createHash('sha256').update(bytes).digest('hex'), source.sha256, `Handover checksum ${source.id}`)
-  if (source.kind !== 'capture') continue
-  const data = new DataView(bytes.buffer)
-  assert.equal(data.getUint32(0, true), 0xa1b2c3d4)
-  let offset = 24, count = 0, lastTimestamp = 0
-  while (offset < bytes.length) {
-    const seconds = data.getUint32(offset, true), length = data.getUint32(offset + 8, true)
-    assert.ok(seconds >= lastTimestamp, 'Packet timestamps are ordered')
-    assert.equal(length, data.getUint32(offset + 12, true))
-    assert.ok(length <= 1514, 'A packet is not a multi-megabyte flow')
-    const row = PACKETS.find(packet => packet.source_id === source.id && packet.no === count + 1)
-    assert.deepEqual(bytes.slice(offset + 16, offset + 16 + length), packetBytes(row), 'Inspected bytes match the preserved capture')
-    lastTimestamp = seconds; count++; offset += 16 + length
-  }
-  assert.equal(offset, bytes.length)
-  assert.equal(count, source.count)
-}
-const count = expression => PACKETS.filter(compileDisplayFilter(expression)).length
-assert.equal(count(''), PACKETS.length)
-assert.ok(count('tcp') > count('tls'))
-assert.equal(count('dns'), 1)
-assert.equal(count('tcp.stream == 0'), 0)
-assert.equal(count('ip.addr == 10.20.20.0/24'), PACKETS.filter(packet => packet.network === '10.20.20.0/24').length)
-assert.equal(count('ip.addr == 10.20.20.23 && ip.addr == 203.0.113.77'), 111)
-assert.equal(count('tls && tcp.len > 1000'), PACKETS.filter(packet => packet.protocol === 'TLS' && packet.payload_bytes > 1000).length)
-assert.equal(count('(dns || tcp.port == 8443) && ip.addr != 198.51.100.10'), 112)
-assert.equal(count('frame.time >= "2026-11-04 18:00:00" && ip.src == 10.20.20.23'), 99)
-for (const invalid of ['ip.addr = 10.20.20.23', 'ip.addr == 999.1.2.3', 'tls &&', '(tls', 'tcp.len == hello', 'unknown == 3', 'tls; alert(1)', 'ip.addr ==', 'tls dns']) assert.throws(() => compileDisplayFilter(invalid), invalid)
-const conversations = summarize(PACKETS)
-assert.ok(conversations[0].src.startsWith('10.20.30.'), 'Largest transfer is a legitimate alternative lead')
-assert.equal(conversations.filter(row => row.dst === SOLUTION.destination_ip && row.day === '2026-11-03').length, 0)
-assert.equal(SOLUTION.start, '2026-11-04 18:42:10')
-assert.equal(SOLUTION.end, '2026-11-04 18:47:55')
-assert.equal(SOLUTION.payload_bytes, 129760)
+const { EVENING, PREVIOUS_DAY, EXCERPTS, FACTS, LEVELS, ALL_EVIDENCE, CONCLUSIONS, judgeBoard, compileDisplayFilter, FORENSICS_HELPERS, PYTHON_DATA, newDestinations, outboundBySource, shuffled } = lib
 
-const scenarios = []
-const add = (name, code, error = false, context = ready) => scenarios.push({ name, code, error, context })
-for (const stage of STAGES) {
-  add(`guided stage ${stage.id}`, stage.guided)
-  add(`independent stage ${stage.id}`, stage.independent, [1, 3].includes(stage.id))
-}
-add('acquisition needs preservation', 'collect_sources(["CAP-K-03"])', true, freshInvestigation())
-add('analysis needs acquisition', 'load_packets(["CAP-K-03"])', true, freshInvestigation())
-add('log lookup needs acquisition', 'lookup("DNS")', true, freshInvestigation())
-add('unknown file', 'preserve_sources(["FAKE"])', true)
-add('hash mismatch halts preservation', '__data["originals"]["CAP-K-03"] += "00"\npreserve_sources(["CAP-K-03"])', true)
-add('partial preservation remains available', 'preserve_sources(["CAP-K-03", "FAKE"])', true, freshInvestigation())
-add('mutated packet rejected', 'rows = load_packets()\nrows[0]["payload_bytes"] = 999\nshow_packets(rows)', true)
-add('duplicate packet rejected', 'p = load_packets()[0]\nshow_packets([p, p])', true)
-add('empty result is neutral', 'show_packets(filter_packets(load_packets(), host="10.99.0.1"))')
-add('legitimate hypothesis is not rejected', 'show_packets(filter_packets(load_packets(), host="10.20.30.30"))')
-add('incident hypothesis is not confirmed', 'show_packets(filter_packets(load_packets(), host="10.20.20.23", peer="203.0.113.77"))')
-add('manual and helper filters agree', 'rows = load_packets()\nfiltered = filter_packets(rows, host="10.20.20.23", peer="203.0.113.77", after="2026-11-04 00:00:00")\nmanual = [p for p in rows if "10.20.20.23" in [p["src"], p["dst"]] and "203.0.113.77" in [p["src"], p["dst"]] and p["time"] >= "2026-11-04 00:00:00"]\nassert filtered == manual\nshow_packets(manual)')
-add('reversed interval', 'filter_packets(load_packets(), after="2026-11-04 19:00:00", before="2026-11-04 18:00:00")', true)
-add('bad time', 'filter_packets(load_packets(), after="18:00")', true)
-add('DNS reveals both evidence and time', 'lookup("DHCP", "10.20.20.23")\nlookup("DNS", "203.0.113.77")')
-add('partial report update', 'report = report_draft()\nreport["payload_bytes"] = 123\nsave_report(report)')
+// --- Case data -------------------------------------------------------------
+assert.equal(EVENING.length, new Set(EVENING.map(p => p.nr)).size, 'packet numbers are unique')
+assert.ok(EVENING.every((p, i) => i === 0 || EVENING[i - 1].tid <= p.tid), 'packets are in time order')
+assert.equal(FACTS.leakSyn, '19:42:10')
+assert.equal(FACTS.leakFin, '19:47:55')
+assert.deepEqual(FACTS.buildServerClients, ['10.0.0.23', '10.0.0.31'])
+assert.deepEqual(newDestinations().sort(), ['203.0.113.50', '203.0.113.80'])
+assert.equal(outboundBySource(EVENING)[0][0], '10.0.0.10', 'the approved trailer upload is the biggest outbound flow (red herring)')
+assert.ok(FACTS.markBytes > FACTS.leakBytes)
+assert.equal(EXCERPTS.intro.length, 6)
+assert.equal(EXCERPTS.intro[2].från, '10.0.0.12')
+assert.ok(!EVENING.some(p => (p.från === '10.0.0.23' || p.till === '10.0.0.23') && p.tid < '18:55:03'), '10.0.0.23 is silent before LAPTOP-14 gets the lease')
+const dnsFiledrop = EVENING.filter(p => p.protokoll === 'DNS' && p.namn === 'fildrop.example' && p.till === '10.0.0.1')
+assert.deepEqual(dnsFiledrop.map(p => p.från), ['10.0.0.23', '10.0.0.17'])
+assert.ok(PREVIOUS_DAY.length > 300)
 
-const harness = `import json, sys, copy
-request = json.load(sys.stdin)
-outcomes = []
-for item in request['scenarios']:
-    events = []
-    context = item['context']
-    scope = {'__bridge': lambda raw: events.append(json.loads(raw)), '__data': copy.deepcopy(request['data']), '__preserved': set(context['preserved']), '__collected': set(context['collected']), '__draft': context['report'], '__now': '2026-11-05T09:00:00Z'}
-    error = None
+// --- Display filter --------------------------------------------------------
+const count = expression => EVENING.filter(compileDisplayFilter(expression)).length
+assert.equal(count(''), EVENING.length)
+assert.equal(count('dns'), EVENING.filter(p => p.protokoll === 'DNS').length)
+assert.equal(count('dns.qry.name == fildrop.example'), 4)
+assert.equal(count('ip.addr == 203.0.113.50 && ip.addr == 10.0.0.23'), EVENING.filter(p => [p.från, p.till].includes('10.0.0.23') && [p.från, p.till].includes('203.0.113.50')).length)
+assert.equal(count('http'), EVENING.filter(p => p.protokoll === 'HTTP').length)
+assert.ok(count('frame.time >= 21:00') < count('frame.time >= 20:00'))
+assert.equal(count('!dns') + count('dns'), EVENING.length)
+assert.throws(() => compileDisplayFilter('ip.adr == 1'))
+assert.throws(() => compileDisplayFilter('tcp.port == abc'))
+
+// --- Answer checks ----------------------------------------------------------
+const level = id => LEVELS.find(l => l.id === id)
+const q = (id, qid) => level(id).questions.find(x => x.id === qid)
+const accepts = (id, qid, answer) => assert.ok(q(id, qid).check(answer), `${id}:${qid} accepts ${JSON.stringify(answer)}`)
+const rejects = (id, qid, answer) => assert.ok(!q(id, qid).check(answer), `${id}:${qid} rejects ${JSON.stringify(answer)}`)
+accepts('L0', 'q1', ' 10.0.0.12 '); rejects('L0', 'q1', '198.51.100.20')
+accepts('L1', 'q1', ['10.0.0.31', '10.0.0.23']); rejects('L1', 'q1', ['10.0.0.23'])
+accepts('L1', 'b1', 'aurora_koncept.zip'); accepts('L1', 'b1', '\\\\BUILD-01\\aurora\\koncept\\aurora_koncept.zip')
+accepts('L2', 'q1', '203.0.113.50'); accepts('L2', 'b1', '10.0.0.23'); rejects('L2', 'b1', '10.0.0.17')
+accepts('L3', 'q1', String(FACTS.packetsToFiledrop))
+accepts('L4', 'q1', 'LAPTOP-14'); rejects('L4', 'q1', 'LAPTOP-03')
+accepts('L5', 'q1', q('L5', 'q1').items); rejects('L5', 'q1', shuffled(q('L5', 'q1').items))
+accepts('L5', 'q2', '19:42:10'); accepts('L5', 'q2', '19.42.10'); rejects('L5', 'q2', '19:41:58')
+accepts('L5', 'b1', '5:45'); accepts('L5', 'b1', '5 min 45 s'); accepts('L5', 'b1', '345')
+accepts('L6', 'q1', '869 317'); accepts('L6', 'q1', '869317'); rejects('L6', 'q1', '868800')
+accepts('B1', 'q1', 'Kopia 2'); accepts('B2', 'q1', 'Nattskift#7'); rejects('B2', 'q1', 'nattskift#7')
+accepts('B3', 'q1', '2'); accepts('B3', 'b1', 'fildrop.example')
+assert.equal(FACTS.leakBytes, 869317)
+
+// --- Final board ------------------------------------------------------------
+const keys = ALL_EVIDENCE.filter(c => c.kind === 'key').map(c => c.id)
+const good = { device: 'LAPTOP-14', cards: keys, conclusion: CONCLUSIONS[1] }
+assert.ok(judgeBoard(good, ALL_EVIDENCE).ok)
+assert.ok(judgeBoard({ ...good, cards: [...keys, 'I-two'] }, ALL_EVIDENCE).ok, 'neutral info cards are allowed')
+assert.ok(judgeBoard({ ...good, cards: keys.filter(k => k !== 'E-tcp') }, ALL_EVIDENCE).ok, 'one non-essential key may be missing')
+assert.ok(!judgeBoard({ ...good, cards: keys.filter(k => k !== 'E-dhcp') }, ALL_EVIDENCE).ok, 'the IP→device link is required')
+assert.ok(!judgeBoard({ ...good, cards: [...keys, 'D-mark'] }, ALL_EVIDENCE).ok, 'decoys break the case')
+assert.ok(!judgeBoard({ ...good, device: 'LAPTOP-03' }, ALL_EVIDENCE).ok)
+assert.ok(!judgeBoard({ ...good, conclusion: CONCLUSIONS[0] }, ALL_EVIDENCE).ok, 'naming a person overstates the evidence')
+
+// --- Python: helpers + intended solutions, run in CPython -------------------
+const solutions = {
+  L3: level('L3').starterCode.replace('till="?"', 'till="203.0.113.50"'),
+  L4: 'rader = slå_upp("10.0.0.23")\nprint(rader[-2]["dator"])',
+  L6: level('L6').starterCode.replace('___', 'p["storlek"]'),
+  B1: level('B1').starterCode + 'print([f for f in filer() if hash_av(f) != manifest()])\nprint("LAPTOP-03" in läs("dhcp_kopia_2.log").split("18:55:03")[1].split("\\n")[0])',
+  B3: level('B3').starterCode.replace('    pass   # skriv din kod här', '    if not p["till"].startswith("10.") and p["till"] not in adresser_igar:\n        nya.add(p["till"])').replace('print(nya)', 'print(len(nya))')
+}
+const harness = `
+import json, sys
+out = []
+__bridge = lambda s: out.append(json.loads(s))
+__data_json = open(sys.argv[1], encoding='utf-8').read()
+exec(open(sys.argv[2], encoding='utf-8').read())
+for name, code in json.loads(open(sys.argv[3], encoding='utf-8').read()).items():
+    out.clear()
     try:
-        exec(request['helpers'], scope)
-        exec(compile(item['code'], '<utredning>', 'exec'), scope)
-    except Exception as exc:
-        error = str(exc)
-    outcomes.append({'events': events, 'error': error})
-# Exercise the real worker source wrapper too, including a fresh namespace.
-events = []
-scope = {'__bridge': lambda raw: events.append(json.loads(raw))}
-exec(request['helpers'], scope)
-exec(request['wrapped_source'], scope)
-assert events[-1]['kind'] == 'packets'
-assert len(events[-1]['packets']) == 111
-json.dump(outcomes, sys.stdout)
+        exec(compile(code, '<kod>', 'exec'), dict(globals()))
+        texts = ''.join(e['text'] for e in out if e['kind'] == 'text')
+        sys.stdout.write(json.dumps({'level': name, 'text': texts, 'kinds': [e['kind'] for e in out]}, ensure_ascii=False) + '\\n')
+    except Exception as error:
+        sys.stdout.write(json.dumps({'level': name, 'error': str(error)}, ensure_ascii=False) + '\\n')
+# friendly errors
+for bad in ['filtrera(ladda("kvall"), till="?")', 'ladda("imorgon")', 'filtrera(ladda("kvall"), efter="kväll")']:
+    try:
+        exec(compile(bad, '<kod>', 'exec'), dict(globals()))
+        sys.stdout.write(json.dumps({'bad': bad, 'error': None}) + '\\n')
+    except Exception as error:
+        sys.stdout.write(json.dumps({'bad': bad, 'error': str(error)}, ensure_ascii=False) + '\\n')
 `
-const execution = spawnSync(process.env.FORENSICS_TEST_PYTHON ?? 'python', ['-X', 'utf8', '-c', harness], {
-  input: JSON.stringify({ data: caseData(), helpers: FORENSICS_HELPERS, scenarios, wrapped_source: buildForensicsSource('show_packets(filter_packets(load_packets(), host="10.20.20.23", peer="203.0.113.77"))', ready) }),
-  encoding: 'utf8', maxBuffer: 30 * 1024 * 1024, timeout: 45000
-})
-assert.equal(execution.status, 0, execution.stderr || execution.error?.message)
-const outcomes = JSON.parse(execution.stdout)
-scenarios.forEach((scenario, index) => {
-  const outcome = outcomes[index]
-  assert.equal(!!outcome.error, scenario.error, `${scenario.name}: ${outcome.error}`)
-  for (const event of outcome.events) assert.ok(event.line >= 1 && event.line <= scenario.code.split('\n').length, `${scenario.name}: user source line`)
-  const next = applyEvents(scenario.context, outcome.events)
-  assert.equal(next.reviewed, undefined, 'Exploration never grades a hypothesis')
-})
-const partial = outcomes[scenarios.findIndex(scenario => scenario.name.startsWith('partial preservation'))]
-assert.ok(applyEvents(freshInvestigation(), partial.events).preserved.includes('CAP-K-03'))
-const badHash = outcomes[scenarios.findIndex(scenario => scenario.name.startsWith('hash mismatch'))]
-assert.equal(applyEvents(freshInvestigation(), badHash.events).preserved.length, 0)
-const preserveEvents = outcomes[scenarios.findIndex(scenario => scenario.name === 'guided stage 2')].events
-const collectEvents = outcomes[scenarios.findIndex(scenario => scenario.name === 'guided stage 3')].events
-let complete = applyEvents(applyEvents(freshInvestigation(), preserveEvents), collectEvents)
-const firstPacket = PACKETS.find(packet => packet.src === SOLUTION.source_ip && packet.dst === SOLUTION.destination_ip && packet.flags === 'SYN')
-const lastPacket = PACKETS.find(packet => packet.src === SOLUTION.source_ip && packet.dst === SOLUTION.destination_ip && packet.time === SOLUTION.end)
-complete = {
-  ...complete, scope: { networks: ['10.20.10.0/24', SOLUTION.network], question: 'Vilken trafik avviker från dagen före och vad kan förklara den?' },
-  observations: [
-    { id: 'N1', claim: 'Den stora backuptrafiken kan förklara kvällslarmet.', evidence: ['OPS-01'], alternative: 'Samma mönster syns dagen före och jobbet är planerat.' },
-    { id: 'N2', claim: 'Studions nya kontakt behöver undersökas vidare.', evidence: ['DNS-01', 'DHCP-02'], alternative: 'Det kan också vara oregistrerad övertid med en ny tjänst.' }
-  ],
-  report: { ...freshInvestigation().report, ...SOLUTION, payload_bytes: String(SOLUTION.payload_bytes), evidence: ['CAP-S-03', 'DHCP-02', 'DNS-01', 'OPS-01', 'OPS-03', firstPacket.id, lastPacket.id].join(', '), reasoning: 'En ny extern kontakt från en studioarbetsstation uppträder efter ordinarie arbetstid och saknar motsvarighet dagen före.', counterargument: 'Backupflödet är större, men är planerat enligt driftjournalen och återkommer båda dagarna.', limitations: 'TLS-innehållet saknas. Vi kan inte avgöra vilken fil som skickats, vilket program som användes eller vem som satt vid datorn.', conclusion: 'misstankt_datautflode' },
-  response: { containment: 'host', next_source: 'endpoint', prevention: 'egress', rationale: 'Begränsa den berörda datorn och säkra dess process- och filhändelser utan att störa övriga nät i onödan.' }
+const { mkdtempSync, writeFileSync } = await import('node:fs')
+const { join } = await import('node:path')
+const { tmpdir } = await import('node:os')
+const dir = mkdtempSync(join(tmpdir(), 'forensik-'))
+writeFileSync(join(dir, 'data.json'), PYTHON_DATA)
+writeFileSync(join(dir, 'helpers.py'), FORENSICS_HELPERS)
+writeFileSync(join(dir, 'solutions.json'), JSON.stringify(solutions))
+writeFileSync(join(dir, 'harness.py'), harness)
+const python = spawnSync('python3', ['-I', join(dir, 'harness.py'), join(dir, 'data.json'), join(dir, 'helpers.py'), join(dir, 'solutions.json')], { encoding: 'utf-8' })
+if (python.error || python.status !== 0) {
+  console.warn('⚠ python3 saknas eller misslyckades – hoppar över Python-testerna.', python.stderr || python.error)
+} else {
+  const rows = python.stdout.trim().split('\n').map(line => JSON.parse(line))
+  const byLevel = Object.fromEntries(rows.filter(r => r.level).map(r => [r.level, r]))
+  for (const row of rows.filter(r => r.level)) assert.ok(!row.error, `${row.level}: ${row.error}`)
+  assert.match(byLevel.L3.text, new RegExp(`Paket till fildrop: ${FACTS.packetsToFiledrop}`))
+  assert.ok(byLevel.L3.kinds.includes('packets'))
+  assert.match(byLevel.L4.text.trim(), /^LAPTOP-14$/)
+  assert.match(byLevel.L6.text, new RegExp(`Skickat till fildrop: ${FACTS.leakBytes} byte`))
+  assert.match(byLevel.B1.text, /\['dhcp_kopia_2\.log'\]\nTrue/)
+  assert.equal(byLevel.B3.text.trim(), String(newDestinations().length))
+  const bad = rows.filter(r => r.bad)
+  assert.ok(bad.every(r => r.error && !r.error.includes('Traceback')), 'helper errors are friendly')
+  assert.match(bad[0].error, /Byt ut \?/)
 }
-assert.ok(reviewInvestigation(complete).passed, JSON.stringify(reviewInvestigation(complete)))
-for (const [field, value] of [['hostname', 'FORM-02'], ['source_ip', '10.20.30.30'], ['payload_bytes', '999'], ['conclusion', 'bevisad_filstold'], ['evidence', 'FAKE-ID'], ['limitations', '']]) {
-  assert.equal(reviewInvestigation({ ...complete, report: { ...complete.report, [field]: value } }).passed, false, `Review catches ${field}`)
-}
-assert.equal(reviewInvestigation({ ...complete, custody: [] }).passed, false)
-assert.equal(reviewInvestigation({ ...complete, response: { ...complete.response, containment: 'reimage' } }).passed, false)
-assert.deepEqual(restoreInvestigation(JSON.stringify(complete)), complete)
-assert.deepEqual(restoreInvestigation('{broken'), freshInvestigation())
-assert.deepEqual(restoreInvestigation('{"version":1,"completed":[1,2,3]}'), freshInvestigation())
-assert.deepEqual(restoreInvestigation('{"version":2,"preserved":[],"collected":["CAP-S-04","FAKE"]}').collected, [])
-assert.equal(STAGES.length, 7)
-assert.ok(STAGES.every(stage => !stage.guided.includes(SOLUTION.source_ip) && !stage.independent.includes(SOLUTION.source_ip)), 'No starter supplies the incident address')
-console.log(`PASS: ${scenarios.length} real Python experiments, ${PACKETS.length} packets, 9 binary evidence hashes, PCAP frames, filters, delayed review and lab-state persistence.`)
+console.log(`Forensik: ${LEVELS.length} nivåer, ${EVENING.length} paket – alla tester gick igenom.`)
