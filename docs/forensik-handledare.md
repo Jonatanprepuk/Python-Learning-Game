@@ -1,50 +1,51 @@
-# Handledarstöd — NV-041
+# Handledarstöd: IR-2611, facit
 
-Detta dokument innehåller fallets tänkta lösning. Använd först efter att deltagarna har prövat egna hypoteser.
+Visa inte för deltagarna. Hjälp hellre med en fråga än med svaret.
 
-## Den belagda avvikelsen
+## Fallet i korthet
 
-- Nät: studio, `10.20.20.0/24`.
-- Källadress: `10.20.20.23`.
-- Dator vid händelsen: **FORM-07**, enligt `DHCP-02` den 4 november. `DHCP-01` visar att samma IP-adress tillhörde FORM-02 dagen före.
-- Motpart: `203.0.113.77`, port `8443`, namn `collab-sync.example` enligt `DNS-01` och observerat servernamn i trafikfilen.
-- DNS-uppslag: **2026-11-04 18:41:58 UTC**.
-- Första TCP-anslutning: **2026-11-04 18:42:10 UTC**.
-- Sista utgående datapaket: **2026-11-04 18:47:55 UTC**.
-- Utgående TCP-nyttolast: **129 760 byte**, inklusive klientens TLS-handshakebyte. Summan är inte den eventuellt skickade filens storlek.
-- Konversationen finns i `CAP-S-04` och saknar motsvarighet i `CAP-S-03`.
+1. **19:20:** LAPTOP-14 (`10.0.0.23`) hämtar `aurora_koncept.zip` från byggservern `10.0.0.5`.
+2. **19:41:58:** LAPTOP-14 slår upp `fildrop.example` och får svaret `203.0.113.50`.
+3. **19:42:10–19:47:55:** LAPTOP-14 laddar upp 869 317 byte (≈ 0,87 MB) till fildrop.
+4. **21:05:** Läckan publiceras på `leakbay.example`.
 
-Slutsatsen är **misstänkt datautflöde som behöver undersökas vidare**. Tidpunkt, ny destination, trafikens riktning och driftens lista över tjänster stärker hypotesen. Det är inte bevis för en viss fil, en viss person, intrångsväg eller vilket program som kommunicerade.
+**Rimlig slutsats:** LAPTOP-14 hämtade materialet och laddade upp ungefär 0,87 MB till fildrop knappt 1,5 timme före läckan. *Vem* som satt vid datorn och *exakt vilka* filer som skickades går inte att bevisa med nätverkstrafik. Datorn är tilldelad K. Holm, men det bevisar inte vem som använde den.
 
-## Rimliga alternativa spår
+## Svar per nivå
 
-**Drift / backup:** `10.20.30.30` skickar mer data till `203.0.113.80` än den misstänkta datorn. Mönstret återkommer båda dagarna och förklaras av `OPS-01` och `DNS-02`.
+| Nivå | Svar | Bonus |
+|---|---|---|
+| 0 | `10.0.0.12` | `198.51.100.20` |
+| 1 | `10.0.0.23` och `10.0.0.31` | `aurora_koncept.zip`; schemat förklarar `10.0.0.31` (QA-nattest) |
+| 2 | `203.0.113.50` | `10.0.0.23` frågade först (19:41). `10.0.0.17` frågade 21:32, efter publiceringen |
+| 3 | `632` paket | `10.0.0.17` och `10.0.0.23` |
+| 4 | `LAPTOP-14` | K. Holm (men tilldelad ≠ användare) |
+| 5 | DNS-fråga → DNS-svar → SYN → SYN, ACK → ACK → Client Hello → data → FIN; `19:42:10` | `5:45` |
+| 6 | `869317` byte | MARK-01 laddade upp den godkända trailern enligt schemat |
+| 7 | LAPTOP-14 + E-build, E-dns, E-dhcp, E-tcp, E-bytes (E-dhcp krävs, ett av de andra får saknas), inga D-kort; slutsats 2 | – |
+| B1 | Kopia 2 | LAPTOP-14 bytt mot LAPTOP-03 kl. 18:55 |
+| B2 | `Nattskift#7` | Byta till HTTPS och byta lösenordet |
+| B3 | `2` (`203.0.113.50`, `203.0.113.80`) | `203.0.113.50` kontaktades först |
 
-**Kontor / videomöte:** `10.20.10.22` har ett stort utgående flöde till `198.51.100.60`. Den planerade tvådagarsworkshopen dokumenteras i `OPS-02` och destinationen i `DNS-03`.
+## Lockbeten (det är bra om deltagarna går i fällorna)
 
-**Studio / kundleveranser:** `10.20.20.22` skickar filer till en godkänd kundportal båda dagarna. Detta ger ytterligare en jämförelse med legitim verksamhet.
+- **MARK-01** skickar mest data av alla, men det är den godkända trailer-uppladdningen. Lärdom: stort betyder inte misstänkt.
+- **10.0.0.17** slår upp och laddar *ner* från fildrop, men först 21:32, efter att läckan publicerats. En nyfiken kollega.
+- **LAPTOP-03** hade `10.0.0.23` i morse (08:02–17:31). Lärdom: kontrollera alltid tiden.
+- **10.0.0.31** hämtar från byggservern 18:30, enligt QA-schemat.
+- **10.0.0.12** laddar ner en stor speluppdatering. Den är stor, men inkommande och ofarlig.
 
-Det är värdefullt om deltagaren först följer ett sådant spår och sedan ändrar bedömning. Hjälp genom att fråga ”hur såg samma flöde ut dagen före?” eller ”vilken källa kan förklara verksamheten?”, inte genom att ange rätt IP-adress.
+## Bra frågor att ställa i stället för att ge svaret
 
-## Förslag på handledning
+- "Vad står i Från-kolumnen och vad står i Till?"
+- "Vad behöver en dator veta innan den kan kontakta fildrop.example?"
+- "Vilken tid hände det? Vem hade adressen just då?"
+- "Finns det en vanlig förklaring till den trafiken? Titta i Dokument."
+- "Kan nätverkstrafik visa vem som satt vid tangentbordet?"
 
-1. Fråga vad deltagaren förväntar sig innan nästa filter körs.
-2. Om resultatet blir tomt: ändra ett villkor åt gången och diskutera vilka filer urvalet bygger på.
-3. Om bara stora datapaket analyseras: följ hela konversationen och fråga vad SYN och ACK tillför.
-4. Om en dator identifieras: be deltagaren ange rätt dags adresslån.
-5. Om innehåll eller gärningsperson påstås: fråga vilken källa som skulle krävas för att stödja påståendet.
-6. Uppmuntra både nybörjare och programmeringsvana att dokumentera när en hypotes försvagas.
+## Tips för genomförandet
 
-Låt gärna två personer arbeta tillsammans: en gör urval och en förutspår och antecknar. Byt roller under labben.
-
-## Återkoppling och åtgärder
-
-Återkopplingen är stöd för ett samtal, inte ett betyg. Den kontrollerar sju områden och ger förslag på fortsatta undersökningar. Textkontrollerna bedömer endast att reflektioner är dokumenterade; de kan inte avgöra om ett resonemang är väl underbyggt.
-
-Ett proportionerligt åtgärdsförslag är att begränsa den berörda datorn och bevara dess spår, därefter samla in process- och filhändelser. Kontroller för tillåtna externa tjänster och larm om nya destinationer är en rimlig förebyggande förändring. Deltagaren ska också beskriva verksamhetspåverkan och osäkerheten i valet.
-
-Den automatiska kontrollen av bevisreferenser förväntar sig första anslutningspaketet och sista utgående datapaketet, `DHCP-02`, `DNS-01`, `OPS-03`, jämförelsekällan `CAP-S-03` samt `OPS-01` eller `OPS-02` för ett alternativt flöde. Andra välmotiverade resonemang ska kunna diskuteras även om den automatiska kontrollen ber om komplettering.
-
-## Möjliga fortsättningar
-
-Lägg till processloggar för att undersöka innehåll och orsak, en ny dag för att testa hypotesens hållbarhet eller alternativa fall med andra korrekta utfall. Justera först uppgiftens språk och mängden stöd efter ett provpass med deltagare.
+- **Arbeta gärna i par:** en styr och en antecknar. Byt efter några nivåer.
+- **Visa startskärmen** på storbild när föreläsningen är slut, som "fallet öppnas".
+- **Avsluta med en gemensam genomgång av slutnivån.** Vad vet vi, vad vet vi inte, och vad skulle nästa steg i en riktig utredning vara (undersöka datorn, intervjuer)?
+- **Börja om från början:** finns längst ner i nivålistan. Framstegen sparas per webbläsare.
