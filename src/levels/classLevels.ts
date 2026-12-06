@@ -66,9 +66,9 @@ const exercises: Exercise[] = [
     hints: ['Spara varje parameter i ett eget attribut på self.', 'Exempel på ett anrop är book = Book("Mysteriet", 120).'],
     tip: 'En instans kan samla flera uppgifter som hör ihop, även om de har olika datatyper.',
     checks: [
-      ['En bok med titeln Is och 84 sidor', 'b = Book("Is", 84)\nreturn [b.title, b.pages]', ['Is',84]],
-      ['En annan bok med 310 sidor', 'b = Book("Havet", 310)\nreturn [b.title, b.pages]', ['Havet',310]],
-      ['Din egen bok har titel och sidantal', 'return isinstance(book, Book) and isinstance(book.title,str) and bool(book.title.strip()) and type(book.pages) is int and book.pages > 0', true]
+      ['Book sparar den titel och det sidantal som anges när en bok skapas', 'b = Book("Is", 84)\nreturn [b.title, b.pages]', ['Is',84]],
+      ['Klassen fungerar även med en annan titel och ett annat sidantal', 'b = Book("Havet", 310)\nreturn [b.title, b.pages]', ['Havet',310]],
+      ['Du har skapat book med en egen titel och ett valfritt positivt heltal som sidantal', 'return isinstance(book, Book) and isinstance(book.title,str) and bool(book.title.strip()) and type(book.pages) is int and book.pages > 0', true]
     ]
   },
   {
