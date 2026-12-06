@@ -80,7 +80,8 @@ function runUserCode(
   mechanisms?: import('../types').Mechanism[],
   testFunction?: string,
   testCases?: SnapshotValue[][],
-  expedition?: { energy: number }
+  expedition?: { energy: number },
+  testSetup?: string
 ): RunOutcome {
   let state: SimWorldState = createInitialState(grid, playerStart, mechanisms, expedition)
   const steps: TraceStep[] = []
@@ -261,6 +262,8 @@ function runUserCode(
 
     let testResults: TestOutcome[] | undefined
     if (testFunction && testCases && testCases.length > 0) {
+      // Checks run after the learner snapshot. Keep their output out of playback.
+      if (testSetup) pyodide.runPython('__step_print = lambda *args: None\n' + testSetup, { globals })
       const testResultsJson = pyodide.runPython(buildTestSource(testFunction, testCases), { globals })
       testResults = JSON.parse(testResultsJson) as TestOutcome[]
     }
@@ -294,7 +297,8 @@ async function handleRun(req: WorkerRequest) {
       req.level.mechanisms,
       req.level.testFunction,
       req.level.tests,
-      req.level.expedition
+      req.level.expedition,
+      req.level.testSetup
     )
     post({ id: req.id, type: 'result', result: { ok: true, steps, finalVariables, awaitingInput, hasIfStatement, hasFunctionDef, hasWhileLoop, hasForLoop, movedInFor, movedInWhile, testResults } })
   } catch (err) {
