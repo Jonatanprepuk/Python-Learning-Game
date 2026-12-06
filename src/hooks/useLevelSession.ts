@@ -259,9 +259,6 @@ export function useLevelSession(level: LevelDefinition) {
         // global.css .tests-panel__item--pass .tests-panel__icon) plus a
         // small margin, so the modal never beats that icon to the screen.
         completionTimerRef.current = setTimeout(applyOutcome, testResults.length * TEST_REVEAL_DELAY_MS + 400)
-      } else if (level.type === 'class' && won) {
-        // Let the final object state and checks appear before the modal covers them.
-        completionTimerRef.current = setTimeout(applyOutcome, 1400)
       } else {
         applyOutcome()
       }
@@ -321,7 +318,7 @@ export function useLevelSession(level: LevelDefinition) {
         }
         index += 1
         if (!playback.paused) {
-          const delay = (level.world === 'produktionshallen' ? 90 : level.type === 'class' ? 135 : BASE_STEP_DELAY_MS) / speedRef.current
+          const delay = (level.world === 'produktionshallen' ? 90 : level.type === 'class' ? (s.type === 'return' ? 620 : 145) : BASE_STEP_DELAY_MS) / speedRef.current
           timerRef.current = setTimeout(advance, delay)
         }
       }

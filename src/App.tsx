@@ -185,7 +185,7 @@ function KodrobotApp({ onOpenPlayground, onOpenForensics }: { onOpenPlayground: 
       case 'tests':
         return <TestsPanel tests={level.tests ?? []} testResults={session.testResults} />
       case 'class':
-        return <ObjectWorkshopPanel level={level} variables={session.currentVariables} results={session.testResults} />
+        return <ObjectWorkshopPanel key={level.id} output={session.consoleLines.join('')} returned={session.lastReturn} level={level} variables={session.currentVariables} results={session.testResults} />
       case 'terminal':
         return <ConsoleStage lines={session.consoleLines} />
       case 'scene':
@@ -302,6 +302,14 @@ function KodrobotApp({ onOpenPlayground, onOpenForensics }: { onOpenPlayground: 
         </div>
       )}
 
+      {showModal && level.type === 'class' && (
+        <div className="lab-success" role="status">
+          <strong>Uppdrag klart!</strong><span>{level.successTip}</span>
+          <button className="btn btn--primary" onClick={isLastLevel ? backToWorlds : goToNext}>
+            {isLastLevel ? 'Till kartan' : 'Nästa uppdrag →'}
+          </button>
+        </div>
+      )}
       <footer className="app-footer">
         {level.hints.length > 0 && (
           <HintPanel
@@ -327,7 +335,7 @@ function KodrobotApp({ onOpenPlayground, onOpenForensics }: { onOpenPlayground: 
         />
       </footer>
 
-      {showModal && (
+      {showModal && level.type !== 'class' && (
         <CompletionModal
           level={level}
           linesOfCode={linesOfCode}

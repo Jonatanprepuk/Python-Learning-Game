@@ -1,16 +1,29 @@
-.object-workshop .tests-panel { padding: 20px 0 0; overflow: visible }
-.object-workshop .object-card { min-width: 0; overflow-wrap: anywhere }
-.object-workshop meter { width: 100%; height: 18px }
-.lab-track { padding: 0 24px; background: #14252c; border-radius: 8px; margin-bottom: 6px }
-.lab-track.racing { background: repeating-linear-gradient(90deg,#14252c 0 calc(25% - 1px),#48616b calc(25% - 1px) 25%) content-box, #14252c }
-.lab-track > div { position: relative; width: 48px; height: 48px; transform: translateX(-50%); transition: left .3s ease }
-.lab-score { text-align: center; background: #10272b; color: #a7e5cf; padding: 10px; border-radius: 6px }
-.lab-score strong { display: block; font: bold 3rem monospace; color: #ffce61 }
-.lab-stage { text-align: center; letter-spacing: .25em; font-size: .72rem; border-bottom: 3px solid #87cce8; padding: 6px }
-.lab-seats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 14px auto; max-width: 175px }
-.lab-seats i { height: 19px; background: #576672; border-radius: 7px 7px 2px 2px; transition: background .25s }
-.lab-seats .taken { background: #ffce61; box-shadow: inset 0 -4px #b77a24 }
-.lab-book { background: #a9dace; color: #133037; border-left: 10px solid #41847d; border-radius: 2px 7px 7px 2px; width: 65%; min-height: 94px; margin: 12px auto; padding: 16px 10px; font: bold 1.2rem Georgia,serif; box-shadow: 0 3px #eee4ca }
-.lab-bag { padding: 14px; border: 2px solid #b9a489; border-top: 1px dashed #b9a489; border-radius: 0 0 16px 16px; margin-bottom: 8px }
-.lab-bag span { display: inline-block; margin: 3px; padding: 4px 8px; background: #efd397; color: #212932; border-radius: 5px }
-@media (prefers-reduced-motion: reduce) { .lab-track > div, .lab-seats i { transition: none } }
+.object-workshop { padding: 12px }
+.object-workshop .tests-panel { padding: 18px 3px 0; overflow: visible }
+.object-workshop .object-card { min-width: 0; overflow-wrap: anywhere; padding: 10px 14px }
+.object-workshop .object-card__value { animation: lab-highlight .8s }
+.lab-caption { padding: 9px 4px 13px; color: var(--paper-dim); font: 13px/1.45 monospace; overflow-wrap: anywhere }
+.workshop-scene { display: block; width: 100%; max-height: 46vh; background: #101c31; border-radius: 10px; font: bold 16px ui-monospace, monospace }
+.lab-success { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 10px 15px; color: #c3ffe6; background: #173e37; border-radius: 10px }
+.lab-success span { flex: 1; min-width: 16em; font-size: .9rem }
+.workshop-scene .bot-arrive { animation: lab-assemble .72s ease-out backwards }
+.workshop-scene .cell { transition: fill .32s }
+.workshop-scene .race-runner { transition: transform .42s ease-in-out }
+.workshop-scene .shot { animation: lab-shot .58s ease-out both }
+.workshop-scene .seat-in, .workshop-scene .pack-in { animation: lab-drop .42s ease-out backwards }
+.workshop-scene .book-in { animation: lab-book .65s ease-out }
+.workshop-scene .charge-flash { animation: lab-flash .8s both }
+.workshop-scene .power-flow { animation: lab-flow .9s linear 2 forwards }
+.workshop-scene .coin { transform-origin: 300px 192px; animation: lab-coin .55s ease-out }
+@keyframes lab-highlight { from { color: #53ebbc; background: #244742 } }
+@keyframes lab-assemble { from { transform: translateY(-135px); opacity: 0 } 75% { transform: translateY(4px) } }
+@keyframes lab-shot { from { transform: translate(0,0) } 55% { transform: translate(165px,-33px) } 87% { opacity: 1 } to { transform: translate(279px,0); opacity: 0 } }
+@keyframes lab-drop { from { transform: translateY(-85px); opacity: 0 } 80% { transform: translateY(3px) } }
+@keyframes lab-book { from { transform: translateX(-330px) rotate(-8deg); opacity: 0 } }
+@keyframes lab-flash { from { opacity: 1 } to { opacity: 0; transform: translateY(-28px) } }
+@keyframes lab-flow { to { stroke-dashoffset: -132 } }
+@keyframes lab-coin { from { transform: translateY(-38px) rotateY(360deg) } }
+@media (prefers-reduced-motion: reduce) {
+  .workshop-scene *, .object-workshop .object-card__value { animation: none !important; transition: none !important }
+  .workshop-scene .shot, .workshop-scene .charge-flash { opacity: 0 }
+}

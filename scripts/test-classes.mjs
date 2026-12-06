@@ -66,30 +66,61 @@ cases.push(
   [levels[11], solutions[11].replace('other.energy += amount','other.energy += 3'), false]
 )
 const payload = cases.map(([level, code]) => ({
-  code: buildSource(code), setup: level.testSetup, snapshot: SNAPSHOT_SOURCE,
+  code: buildSource(code, true), setup: level.testSetup, snapshot: SNAPSHOT_SOURCE,
   tests: buildTestSource(level.testFunction, level.tests.map(t => t.args))
 }))
 const run = spawnSync('python3', ['-c', `import json, sys
 def check(item):
     g = {'__step_'+name: lambda *args: None for name in ['call','return','state','print']}
+    frames = []
+    current = {'variables':{}, 'output':''}
+    def state(line,raw):
+        current['variables'] = json.loads(raw)
+        frames.append(current.copy())
+    def returned(line,name,raw):
+        current['returned'] = {'name':name,'value':json.loads(raw)}
+        frames.append(current.copy())
+    def printed(line,text):
+        current['output'] += text
+        frames.append(current.copy())
+    g.update(__step_state=state, __step_return=returned, __step_print=printed)
     try:
         exec(item['code'],g)
     except NameError as error:
         return {'error':str(error)}
     snapshot = json.loads(eval(item['snapshot'],g))
     exec(item['setup'],g)
-    return {'variables':snapshot, 'testResults':json.loads(eval(item['tests'],g))}
+    return {'frames':frames, 'output':current['output'], 'variables':snapshot, 'testResults':json.loads(eval(item['tests'],g))}
 json.dump([check(i) for i in json.load(sys.stdin)],sys.stdout)`], { input: JSON.stringify(payload), encoding:'utf8' })
 assert.equal(run.status, 0, run.stderr)
 const outputs = JSON.parse(run.stdout)
 cases.forEach(([level,, expected], i) => {
   const out = outputs[i]
   assert.equal(level.successCheck(out), expected, level.title + JSON.stringify(out))
-  const html = renderToStaticMarkup(createElement(ObjectWorkshopPanel, {level,variables:out.variables,results:out.testResults}))
+  const html = renderToStaticMarkup(createElement(ObjectWorkshopPanel, {level,variables:out.variables,output:out.output,results:out.testResults}))
   if (expected) {
+    assert.match(html, /workshop-scene/)
     assert.match(html, /object-card__name/)
     assert.doesNotMatch(html, /tests-panel__item--fail/)
     assert.equal((html.match(/tests-panel__item--pass/g) ?? []).length,level.tests.length)
   }
 })
 console.log('PASS: 12 solutions, 12 starters, 6 incorrect variants and workshop rendering')
+
+// A final snapshot alone would hide intermediate actions inside service().
+const frames = index => outputs[2 * index].frames.map(frame => frame.variables)
+assert.ok(frames(10).some(v => v.fleet?.[0].energy === 10 && v.fleet[2].energy === 0))
+assert.ok(frames(3).some(v => v.home?.score === 1 && v.away?.score === 0))
+assert.deepEqual([...new Set(frames(7).map(v => v.vega?.position).filter(Number.isInteger))], [0,1,2,3,4])
+assert.ok(frames(6).some(v => v.gig?.sold === 12))
+console.log('PASS: intermediate match, race, booking and fleet states')
+
+if (process.argv[2]) {
+  const { writePreview } = await import('./workshop-preview.mjs')
+  await writePreview(build, process.argv[2], levels.map((level,i) => {
+    const {frames, variables, output, testResults} = outputs[i*2]
+    const last = {...frames[frames.length-1], variables, output, results:testResults}
+    const unique = frames.filter((f,j) => !j || JSON.stringify(f) !== JSON.stringify(frames[j-1]))
+    return {level, frames:[...unique,last]}
+  }))
+}

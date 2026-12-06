@@ -113,6 +113,9 @@ def __trace_line(frame, event, arg):
 
 def __trace_return(frame, event, arg):
     if event == 'return':
+        # Nested method calls can change objects without reaching a top-level line.
+        if __watch_objects and 'self' in frame.f_locals:
+            __step_state(frame.f_lineno, __json.dumps(__snapshot_globals(frame.f_globals)))
         __step_return(frame.f_lineno, frame.f_code.co_name, __json.dumps(__to_jsonable(arg)))
     return __trace_return
 
@@ -151,9 +154,9 @@ def __trace_calls(frame, event, arg):
  * JSON.stringify produces a valid Python string literal for any JS string
  * (its escapes are a subset of Python's), so this needs no custom escaping.
  */
-export function buildSource(userCode: string): string {
+export function buildSource(userCode: string, watchObjects = false): string {
   const literal = JSON.stringify(userCode)
-  return `${PREAMBLE}\n__sys.settrace(__trace_calls)\ntry:\n    exec(${literal}, globals())\nfinally:\n    __sys.settrace(None)\n`
+  return `${PREAMBLE}\n__watch_objects = ${watchObjects ? 'True' : 'False'}\n__sys.settrace(__trace_calls)\ntry:\n    exec(${literal}, globals())\nfinally:\n    __sys.settrace(None)\n`
 }
 
 /**

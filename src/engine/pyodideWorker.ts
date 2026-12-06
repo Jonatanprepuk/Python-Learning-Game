@@ -243,7 +243,7 @@ function runUserCode(
       forMoveLines: number[]
       whileMoveLines: number[]
     }
-    const source = buildSource(code)
+    const source = buildSource(code, Boolean(testSetup))
     try {
       pyodide.runPython(source, { globals })
     } catch (err) {
