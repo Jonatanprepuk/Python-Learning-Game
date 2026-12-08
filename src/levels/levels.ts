@@ -1,5 +1,6 @@
 import type { LevelDefinition, TileKind } from '../types'
 import { pickNumeric } from './valueBinding'
+import { CLASS_LEVELS } from './classLevels'
 import { SECURITY_LEVELS } from './securityLevels'
 import { LOOP_LEVELS } from './loopLevels'
 import { DATA_LEVELS } from './dataLevels'
@@ -76,8 +77,8 @@ export const WORLDS: WorldMeta[] = [
   {
     id: 'autonoma-system',
     title: 'Autonoma system',
-    tagline: 'Klasser.',
-    status: 'soon'
+    tagline: 'Klasser, objekt, metoder och arv. Bygg allt från en resultattavla till ett valv.',
+    status: 'available'
   }
 ]
 
@@ -255,7 +256,8 @@ export const LEVELS: LevelDefinition[] = [
   ...LOOP_LEVELS,
   ...DATA_LEVELS,
   ...FUNCTION_LEVELS,
-  ...EXPEDITION_LEVELS
+  ...EXPEDITION_LEVELS,
+  ...CLASS_LEVELS
 ]
 
 export function getLevel(id: number): LevelDefinition | undefined {

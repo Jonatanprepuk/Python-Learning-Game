@@ -13,6 +13,7 @@ interface RunArgs {
   playerStart: { x: number; y: number; direction: Direction }
   inputs?: string[]
   doorCondition?: DoorCondition
+  testSetup?: string
   testFunction?: string
   tests?: SnapshotValue[][]
 }
@@ -111,6 +112,7 @@ export function usePyodideRunner() {
             playerStart: args.playerStart,
             doorCondition: args.doorCondition,
             mechanisms: args.mechanisms, expedition: args.expedition,
+            testSetup: args.testSetup,
             testFunction: args.testFunction,
             tests: args.tests
           }

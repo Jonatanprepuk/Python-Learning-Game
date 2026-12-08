@@ -109,7 +109,8 @@ export interface LevelDefinition {
   visualScene?: string
   /** Robot: a door tile stays closed until this condition on a live variable holds. */
   doorCondition?: DoorCondition
-  /** Tests: the function to call for each case (by top-level name) and the example calls to run it against. */
+  /** Optional Python checks installed after capturing the learner’s final state. */
+  testSetup?: string
   testFunction?: string
   tests?: TestCase[]
   /**
@@ -209,7 +210,8 @@ export interface WorkerRequest {
     tileGrid: TileKind[][]
     playerStart: LevelDefinition['playerStart']
     doorCondition?: DoorCondition
-    /** Tests-type levels: the function name to call and the positional args for each test case. */
+    /** Optional check definitions, entry point and positional arguments. */
+    testSetup?: string
     testFunction?: string
     tests?: SnapshotValue[][]
   }

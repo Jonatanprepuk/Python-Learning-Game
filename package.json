@@ -12,7 +12,8 @@
     "test:functions": "node scripts/test-functions.mjs",
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:classes": "node scripts/test-classes.mjs"
   },
   "dependencies": {
     "@codemirror/lang-python": "^6.1.6",

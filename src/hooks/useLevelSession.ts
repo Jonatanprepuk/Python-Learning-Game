@@ -19,10 +19,21 @@ const BASE_STEP_DELAY_MS = 420
  * (see finishRun) instead of popping up while checkmarks are still revealing. */
 export const TEST_REVEAL_DELAY_MS = 450
 
+// Reuse the last successful definition. A direct visit still has a working example.
+function initialCode(level: LevelDefinition) {
+  if (level.world === 'autonoma-system' && level.id === 102) {
+    try {
+      const previous = sessionStorage.getItem('oop.robot')
+      if (previous) return previous.trimEnd() + '\n\n# Skapa din robot här, utan indrag.\n'
+    } catch { /* Storage may be disabled. */ }
+  }
+  return level.starterCode
+}
+
 export function useLevelSession(level: LevelDefinition) {
   const { status: engineStatus, run } = usePyodideRunner()
 
-  const [code, setCodeState] = useState(level.starterCode)
+  const [code, setCodeState] = useState(() => initialCode(level))
   const [completion, setCompletion] = useState<{ levelId: number; run: number } | null>(null)
   const [mazeGrid, setMazeGrid] = useState(level.tileGrid)
   const activeGrid = level.randomMaze ? mazeGrid : level.tileGrid
@@ -87,7 +98,7 @@ export function useLevelSession(level: LevelDefinition) {
     debugModeRef.current = false
     inputsRef.current = []
     consoleRef.current = []
-    setCode(codeCacheRef.current.get(level.id) ?? level.starterCode)
+    setCode(codeCacheRef.current.get(level.id) ?? initialCode(level))
     setCompletion(null)
     setMazeGrid(level.tileGrid)
     seenMazes.current = level.randomMaze ? new Set([mazeKey(level.tileGrid)]) : new Set()
@@ -135,7 +146,7 @@ export function useLevelSession(level: LevelDefinition) {
     stop()
     inputsRef.current = []
     consoleRef.current = []
-    setCode(level.starterCode)
+    setCode(initialCode(level))
     setWorldState(createInitialState(activeGrid, level.playerStart, level.mechanisms, level.expedition))
     setError(null)
     setLastActionNote(null)
@@ -231,6 +242,9 @@ export function useLevelSession(level: LevelDefinition) {
             ? 'Lös uppgiften med rekursion istället för en loop (for/while).'
             : null
         )
+        if (won && level.world === 'autonoma-system' && level.id === 101) {
+          try { sessionStorage.setItem('oop.robot', code) } catch { /* Use the example instead. */ }
+        }
         setPhase(won ? 'success' : 'failed')
         setCompletion(won ? { levelId: level.id, run: runToken.current } : null)
         setHighlightedLine(null)
@@ -249,7 +263,7 @@ export function useLevelSession(level: LevelDefinition) {
         applyOutcome()
       }
     },
-    [level]
+    [level, code]
   )
 
   const playTrace = useCallback(
@@ -304,7 +318,7 @@ export function useLevelSession(level: LevelDefinition) {
         }
         index += 1
         if (!playback.paused) {
-          const delay = (level.world === 'produktionshallen' ? 90 : BASE_STEP_DELAY_MS) / speedRef.current
+          const delay = (level.world === 'produktionshallen' ? 90 : level.type === 'class' ? (s.type === 'return' ? 620 : 145) : BASE_STEP_DELAY_MS) / speedRef.current
           timerRef.current = setTimeout(advance, delay)
         }
       }
@@ -323,6 +337,7 @@ export function useLevelSession(level: LevelDefinition) {
         playerStart: level.playerStart,
         inputs,
         doorCondition: level.doorCondition, mechanisms: level.mechanisms, expedition: level.expedition,
+        testSetup: withTests ? level.testSetup : undefined,
         testFunction: withTests ? level.testFunction : undefined,
         tests: withTests ? level.tests?.map((t) => t.args) : undefined
       })

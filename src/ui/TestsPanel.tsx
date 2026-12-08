@@ -5,11 +5,12 @@ import { TEST_REVEAL_DELAY_MS } from '../hooks/useLevelSession'
 import { pyRepr } from './pyValue'
 
 interface TestsPanelProps {
+  automatic?: boolean
   tests: TestCase[]
   testResults: TestOutcome[] | null
 }
 
-export function TestsPanel({ tests, testResults }: TestsPanelProps) {
+export function TestsPanel({ tests, testResults, automatic }: TestsPanelProps) {
   // Results all land in one batch, but ticking them in one by one (instead of
   // dumping every checkmark at once) is what actually makes the run feel like
   // it's "checking" each example, giving the player a moment to see it happen.
@@ -19,6 +20,7 @@ export function TestsPanel({ tests, testResults }: TestsPanelProps) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
+    if (automatic) return
     if (timerRef.current) clearTimeout(timerRef.current)
     setRevealedCount(0)
     if (!testResults || testResults.length === 0) return
@@ -36,17 +38,17 @@ export function TestsPanel({ tests, testResults }: TestsPanelProps) {
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current)
     }
-  }, [testResults])
+  }, [testResults, automatic])
 
   return (
     <div className="tests-panel">
       <div className="tests-panel__title">Testresultat</div>
       <p className="tests-panel__subtitle">
-        Kör din kod fritt med "Kör kod" för att testa den själv. Tryck sedan på "Kör tester" för att kontrollera den mot exemplen nedan.
+        {automatic ? 'Kontrollerna körs automatiskt när du väljer ”Kör kod”.' : <>Kör din kod fritt med "Kör kod" för att testa den själv. Tryck sedan på "Kör tester" för att kontrollera den mot exemplen nedan.</>}
       </p>
       <ul className="tests-panel__list">
         {tests.map((test, index) => {
-          const outcome = index < revealedCount ? testResults?.[index] : undefined
+          const outcome = automatic || index < revealedCount ? testResults?.[index] : undefined
           const passed = Boolean(outcome?.ok && snapshotEqual(outcome.value, test.expected))
           const state = !outcome ? 'pending' : passed ? 'pass' : 'fail'
           return (

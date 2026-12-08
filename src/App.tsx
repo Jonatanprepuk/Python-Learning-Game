@@ -185,7 +185,7 @@ function KodrobotApp({ onOpenPlayground, onOpenForensics }: { onOpenPlayground: 
       case 'tests':
         return <TestsPanel tests={level.tests ?? []} testResults={session.testResults} />
       case 'class':
-        return <ObjectWorkshopPanel variables={session.finalVariables} />
+        return <ObjectWorkshopPanel key={level.id} output={session.consoleLines.join('')} returned={session.lastReturn} level={level} variables={session.currentVariables} results={session.testResults} />
       case 'terminal':
         return <ConsoleStage lines={session.consoleLines} />
       case 'scene':
@@ -294,12 +294,22 @@ function KodrobotApp({ onOpenPlayground, onOpenForensics }: { onOpenPlayground: 
             ? 'Kontrollera listornas ordning, registrets nycklar och värden och dina beräkningar. Aktivera panel A och nå sedan målet.'
             : level.world === 'sakerhetssystemet'
             ? 'Inte klart än. Besök panelrutorna och använd activate() med rätt villkor. Lägg robotens rörelser i rätt gren och nå den gröna målrutan.'
+            : level.type === 'class'
+            ? 'Titta på kontrollerna i verkstaden. Öppna en ledtråd om du kör fast.'
             : level.type === 'robot'
             ? 'Koden kördes utan fel, men roboten nådde inte målet än. Titta på var den stannade och prova att ändra koden.'
               : 'Koden kördes utan fel, men resultatet stämmer inte riktigt än. Kolla igenom villkoren i din kod och kör igen.')}
         </div>
       )}
 
+      {showModal && level.type === 'class' && (
+        <div className="lab-success" role="status">
+          <strong>Uppdrag klart!</strong><span>{level.successTip}</span>
+          <button className="btn btn--primary" onClick={isLastLevel ? backToWorlds : goToNext}>
+            {isLastLevel ? 'Till kartan' : 'Nästa uppdrag →'}
+          </button>
+        </div>
+      )}
       <footer className="app-footer">
         {level.hints.length > 0 && (
           <HintPanel
@@ -325,7 +335,7 @@ function KodrobotApp({ onOpenPlayground, onOpenForensics }: { onOpenPlayground: 
         />
       </footer>
 
-      {showModal && (
+      {showModal && level.type !== 'class' && (
         <CompletionModal
           level={level}
           linesOfCode={linesOfCode}
