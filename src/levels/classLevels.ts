@@ -255,6 +255,166 @@ mio = Robot("Mio", 2)
       ['För mycket, noll och negativa belopp nekas', 'a,b = Robot("A",2),Robot("B",4)\nreturn [a.give(b,3),a.give(b,0),a.give(b,-1),a.energy,b.energy]',[false,false,false,2,4]],
       ['Sol och Mio avslutar med lika mycket energi', 'return [sol.name,sol.energy,mio.name,mio.energy]',['Sol',5,'Mio',5]]
     ]
+  },
+  {
+    title: 'Drönaren lyfter', concept: 'Arv · super().__init__',
+    objective: 'Skriv klassen Drone som ärver från Robot. __init__ ska låta Robot spara name och energy med super() och sedan sätta height till 0. Metoden climb(meters) kostar 1 energi per påbörjade 10 meter: 25 meter kostar alltså 3. Om meters är positivt och energin räcker ökar height, energin minskar och metoden returnerar True. Annars returnerar den False och ändrar ingenting. Flyg sedan sky upp till 40 meter. Energin räcker inte hela vägen, men Drone har ärvt recharge() från Robot.',
+    starter: `class Robot:
+    def __init__(self, name, energy):
+        self.name = name
+        self.energy = energy
+
+    def recharge(self):
+        self.energy = 10
+
+# Skriv klassen Drone(Robot) här.
+
+
+sky = Drone("Sky", 3)
+# Flyg till 40 meter.
+`,
+    hints: ['Börja med class Drone(Robot): och låt __init__ anropa super().__init__(name, energy) innan du skriver self.height = 0.', 'Kostnaden för påbörjade tiotal kan räknas med heltalsdivision: (meters + 9) // 10.', 'Med 3 energi kommer sky upp till 30 meter. Anropa sky.recharge() och klättra sedan de sista 10 metrarna. Drone behöver ingen egen recharge.'],
+    tip: 'Drone skrev bara det som var nytt. name, energy och recharge() fick den gratis från Robot.',
+    checks: [
+      ['Drone ärver från Robot och har ingen egen recharge', 'return issubclass(Drone, Robot) and "recharge" not in vars(Drone)', true],
+      ['En ny drönare har namn, energi och höjden 0', 'd = Drone("Test", 5)\nreturn [d.name, d.energy, d.height]', ['Test', 5, 0]],
+      ['25 meter kostar 3 energi', 'd = Drone("A", 5)\nreturn [d.climb(25), d.height, d.energy]', [true, 25, 2]],
+      ['För långt, noll och negativa meter nekas', 'd = Drone("B", 2)\nreturn [d.climb(30), d.climb(0), d.climb(-10), d.height, d.energy]', [false, false, false, 0, 2]],
+      ['sky har nått 40 meter', 'return [sky.height, sky.energy < 10]', [40, true]]
+    ]
+  },
+  {
+    title: 'Lyftkranen', concept: 'Överskugga en metod · polymorfism',
+    objective: 'En vanlig Robot flyttar 1 låda när work() anropas. Skriv Lifter(Robot) där work() flyttar 3 lådor och returnerar 3. Skriv sedan funktionen shift(team, rounds). Den ska låta varje robot i laget arbeta en gång per runda och returnera hur många lådor laget flyttade totalt. Kör skiftet så att lagret får exakt 15 lådor.',
+    starter: `class Robot:
+    def __init__(self, name):
+        self.name = name
+        self.crates = 0
+
+    def work(self):
+        self.crates += 1
+        return 1
+
+# 1. Skriv klassen Lifter(Robot).
+
+
+# 2. Skriv funktionen shift(team, rounds).
+
+
+team = [Robot("Bo"), Lifter("Lyft"), Robot("Mo")]
+# 3. Kör skiftet.
+`,
+    hints: ['Lifter behöver ingen egen __init__. Skriv bara en ny work som ökar self.crates med 3 och returnerar 3.', 'I shift behövs två loopar: en yttre för rundorna och en inre för robotarna. Lägg ihop det som robot.work() returnerar.', 'Laget flyttar 1 + 3 + 1 = 5 lådor per runda. Hur många rundor behövs för 15?'],
+    tip: 'shift anropar bara robot.work(). Varje objekt bestämmer själv vad det betyder. Det kallas polymorfism.',
+    checks: [
+      ['Lifter ärver från Robot och har en egen work', 'return issubclass(Lifter, Robot) and "work" in vars(Lifter)', true],
+      ['Ett arbetspass med Lifter flyttar 3 lådor', 'l = Lifter("L")\nreturn [l.work(), l.crates, l.name]', [3, 3, 'L']],
+      ['shift räknar ihop ett blandat lag', 'rs = [Lifter("A"), Robot("B")]\nreturn [shift(rs, 2), rs[0].crates, rs[1].crates]', [8, 6, 2]],
+      ['Noll rundor ger noll lådor', 'return shift([Robot("C")], 0)', 0],
+      ['Lagret har exakt 15 lådor', 'return [r.crates for r in team]', [3, 9, 3]]
+    ]
+  },
+  {
+    title: 'Vilopausen', concept: 'Eget tillstånd i en subklass',
+    objective: 'Sorter flyttar 2 lådor, men måste sedan vila en runda. Skriv Sorter(Robot) med en __init__ som använder super() och sätter resting till False. work() ska växla: om roboten vilar slutar den vila och returnerar 0. Annars flyttar den 2 lådor, börjar vila och returnerar 2. Kör skiftet så att lagret får exakt 20 lådor.',
+    starter: `class Robot:
+    def __init__(self, name):
+        self.name = name
+        self.crates = 0
+
+    def work(self):
+        self.crates += 1
+        return 1
+
+class Lifter(Robot):
+    def work(self):
+        self.crates += 3
+        return 3
+
+def shift(team, rounds):
+    total = 0
+    for _ in range(rounds):
+        for robot in team:
+            total += robot.work()
+    return total
+
+# Skriv klassen Sorter(Robot) här.
+
+
+team = [Robot("Bo"), Sorter("Sortis"), Lifter("Lyft")]
+# Kör skiftet.
+`,
+    hints: ['Sorter behöver en egen __init__(self, name). Anropa super().__init__(name) först så att name och crates finns.', 'I work: if self.resting: sätt self.resting = False och returnera 0. Annars öka self.crates med 2, sätt self.resting = True och returnera 2.', 'Bo ger 1 och Lyft 3 varje runda. Sortis ger 2, 0, 2, 0… Räkna rundorna tills totalen blir 20.'],
+    tip: 'Sorter minns om den vilade förra gången. Ett objekt kan alltså bära sitt eget tillstånd mellan metodanropen.',
+    checks: [
+      ['Sorter ärver från Robot och börjar utvilad', 's = Sorter("S")\nreturn [issubclass(Sorter, Robot), s.name, s.crates, s.resting]', [true, 'S', 0, false]],
+      ['work växlar mellan 2 och 0', 's = Sorter("S")\nreturn [s.work(), s.work(), s.work(), s.work(), s.crates]', [2, 0, 2, 0, 4]],
+      ['Efter ett pass vilar roboten', 's = Sorter("S")\ns.work()\nreturn s.resting', true],
+      ['Lagret har exakt 20 lådor', 'return [r.crates for r in team]', [4, 4, 12]]
+    ]
+  },
+  {
+    title: 'Valvdörren', concept: 'Utöka en metod med super()',
+    objective: 'Door öppnas med rätt kod. Skriv SecureDoor(Door) som dessutom räknar felaktiga försök i failed. Efter 3 fel blir locked True, och sedan returnerar open alltid False, även med rätt kod. Själva kodkontrollen ska du inte skriva igen. Låt super().open(code) sköta den. Öppna sedan valvet: prova först koden "1234" och sedan rätt kod.',
+    starter: `class Door:
+    def __init__(self, code):
+        self.code = code
+        self.is_open = False
+
+    def open(self, code):
+        if code == self.code:
+            self.is_open = True
+        return self.is_open
+
+# Skriv klassen SecureDoor(Door) här.
+
+
+vault = SecureDoor("4071")
+# Öppna valvet.
+`,
+    hints: ['SecureDoor behöver en __init__ som anropar super().__init__(code) och sätter failed = 0 och locked = False.', 'Börja open med att returnera False om self.locked. Anropa sedan super().open(code) och spara svaret i en variabel.', 'Om svaret är False ökar du self.failed. Blir den 3 sätter du self.locked = True. Returnera svaret sist.'],
+    tip: 'SecureDoor lade till ett eget skydd men återanvände kodkontrollen från Door. Det är så super() används oftast.',
+    checks: [
+      ['SecureDoor ärver från Door och har en egen open', 'return issubclass(SecureDoor, Door) and "open" in vars(SecureDoor)', true],
+      ['Rätt kod direkt öppnar dörren', 'd = SecureDoor("11")\nreturn [d.open("11"), d.is_open, d.failed]', [true, true, 0]],
+      ['Två fel och sedan rätt kod', 'd = SecureDoor("11")\nreturn [d.open("1"), d.open("2"), d.open("11"), d.failed, d.locked]', [false, false, true, 2, false]],
+      ['Efter tre fel är dörren låst för gott', 'd = SecureDoor("11")\nreturn [d.open("1"), d.open("2"), d.open("3"), d.open("11"), d.locked, d.is_open]', [false, false, false, false, true, false]],
+      ['Kodkontrollen sker med super().open', 'calls = []\noriginal = Door.open\nDoor.open = lambda self, code: calls.append(code) or original(self, code)\ntry:\n    SecureDoor("7").open("7")\nfinally:\n    Door.open = original\nreturn calls', ['7']],
+      ['Valvet är öppet efter ett felförsök', 'return [vault.failed, vault.is_open, vault.locked]', [1, true, false]]
+    ]
+  },
+  {
+    title: 'Stresstestet', concept: 'Slutuppdrag · en egen klasshierarki',
+    objective: 'Unit har hp och max_hp. Skriv två subklasser. Shielded(name, hp, shield) har en sköld som tar skadan först. Bara det som blir över går vidare till Unit.take_hit via super(). Medic(Unit) får metoden heal(other, amount). Den ökar other.hp men aldrig över other.max_hp och returnerar True. En enhet med 0 hp kan inte lagas: då returnerar heal False. Låt sedan tank ta en träff på 7 och laga den tillbaka till full hp med medic.',
+    starter: `class Unit:
+    def __init__(self, name, hp):
+        self.name = name
+        self.hp = hp
+        self.max_hp = hp
+
+    def take_hit(self, damage):
+        self.hp = max(0, self.hp - damage)
+
+    def alive(self):
+        return self.hp > 0
+
+# Skriv Shielded(Unit) och Medic(Unit) här.
+
+
+tank = Shielded("Titan", 10, 4)
+medic = Medic("Vårda", 6)
+# Kör stresstestet.
+`,
+    hints: ['Shielded.__init__ anropar super().__init__(name, hp) och sparar sedan self.shield. Medic behöver ingen egen __init__.', 'I take_hit: blocked = min(self.shield, damage). Minska skölden med blocked och skicka resten vidare med super().take_hit(damage - blocked).', 'I heal: kontrollera other.alive() först. Använd min(other.max_hp, other.hp + amount) så att hp aldrig går över max.'],
+    tip: 'Du har byggt en hel klasshierarki. Unit äger reglerna för hp, och varje subklass lägger bara till det som gör den speciell.',
+    checks: [
+      ['Båda klasserna ärver från Unit', 'return [issubclass(Shielded, Unit), issubclass(Medic, Unit), "take_hit" in vars(Shielded), "heal" in vars(Medic)]', [true, true, true, true]],
+      ['Skölden tar skadan först', 's = Shielded("S", 10, 4)\ns.take_hit(3)\nreturn [s.shield, s.hp]', [1, 10]],
+      ['Skada som går igenom skölden når hp', 's = Shielded("S", 10, 4)\ns.take_hit(7)\ns.take_hit(20)\nreturn [s.shield, s.hp, s.alive()]', [0, 0, false]],
+      ['heal går aldrig över max_hp', 'u = Unit("U", 8)\nu.take_hit(5)\nm = Medic("M", 5)\nreturn [m.heal(u, 2), u.hp, m.heal(u, 50), u.hp]', [true, 5, true, 8]],
+      ['En trasig enhet kan inte lagas', 'u = Unit("U", 3)\nu.take_hit(3)\nreturn [Medic("M", 5).heal(u, 2), u.hp]', [false, 0]],
+      ['Titan har tagit träffen och är lagad till full hp', 'return [tank.shield, tank.hp, tank.max_hp, medic.hp]', [0, 10, 10, 6]]
+    ]
   }
 ]
 

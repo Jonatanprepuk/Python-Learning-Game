@@ -15,10 +15,13 @@ interface Props {
 // Keep the same lane, goal or bag even when objects are created in a different order.
 const roles: Record<number, string[]> = {
   102:['bot'], 103:['book'], 104:['home','away'], 105:['player'], 106:['gig'], 107:['gig'],
-  108:['vega','mio'], 109:['book'], 110:['red','blue'], 112:['sol','mio']
+  108:['vega','mio'], 109:['book'], 110:['red','blue'], 112:['sol','mio'],
+  113:['sky'], 114:['team[0]','team[1]','team[2]'], 115:['team[0]','team[1]','team[2]'], 116:['vault'], 117:['tank','medic']
 }
 
-export function ObjectWorkshopPanel({ level, variables, results, output = '', returned }: Props) {
+export function ObjectWorkshopPanel({ level, variables, results, output = '', returned: lastReturn }: Props) {
+  // A class body that uses super() "returns" its internal __class__ cell. Learners should not see that.
+  const returned = typeof lastReturn?.value === 'string' && lastReturn.value.startsWith('<cell at ') ? null : lastReturn
   const objects = Object.entries(variables ?? {}).flatMap<readonly [string, SnapshotValue]>(([key, value]) =>
     Array.isArray(value) ? value.map((v, i) => [`${key}[${i}]`, v] as const) : [[key, value] as const]
   ).filter(([, value]) => className(value))
@@ -26,7 +29,8 @@ export function ObjectWorkshopPanel({ level, variables, results, output = '', re
   if (demo) results?.slice(1).forEach((result, i) => {
     if (result.ok) objects.push([`Test ${i + 1}`, { __class__: 'Robot', name: result.value ?? null }])
   })
-  const actors = new Map(objects.map(([key,v]) => [key, Object.fromEntries(classAttributes(v)) as Actor]))
+  // __class__ lets a scene draw subclasses differently, e.g. Lifter vs Robot.
+  const actors = new Map(objects.map(([key,v]) => [key, {...Object.fromEntries(classAttributes(v)), __class__: className(v)} as Actor]))
   const cast = roles[level.id]?.map(key => actors.get(key)) ??
     [...actors].filter(([key]) => level.id !== 111 || key.startsWith('fleet[')).map(([,a]) => a)
   return <div className="object-workshop">

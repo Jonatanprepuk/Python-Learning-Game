@@ -15,6 +15,33 @@
 .workshop-scene .charge-flash { animation: lab-flash .8s both }
 .workshop-scene .power-flow { animation: lab-flow .9s linear 2 forwards }
 .workshop-scene .coin { transform-origin: 300px 192px; animation: lab-coin .55s ease-out }
+.workshop-scene .drone-lift { transition: transform .6s cubic-bezier(.3,1.4,.5,1) }
+.workshop-scene .rotor { transform-box: fill-box; transform-origin: center; animation: lab-rotor .14s linear infinite }
+.workshop-scene .thrust { animation: lab-pulse .5s ease-in-out infinite alternate }
+.workshop-scene .deny-pop { animation: lab-deny .9s ease-out both }
+.workshop-scene .class-on rect { filter: drop-shadow(0 0 6px #ffca58) }
+.workshop-scene .belt { animation: lab-belt 1.2s linear infinite }
+.workshop-scene .zzz { animation: lab-zzz 1.6s ease-in-out infinite }
+.workshop-scene .vault-door { transform-box: fill-box; transform-origin: left center; transition: transform 1s ease-in-out }
+.workshop-scene .vault-door--open { transform: perspective(600px) rotateY(-75deg) }
+.workshop-scene .vault-inside { transition: opacity .6s .3s }
+.workshop-scene .wheel-jam { animation: lab-jam .5s ease-in-out }
+.workshop-scene .shake { animation: lab-shake .45s ease-in-out }
+.workshop-scene .alarm { animation: lab-alarm 1.1s ease-in-out infinite alternate }
+.workshop-scene .recoil { animation: lab-recoil .45s ease-out }
+.workshop-scene .shield { transform-box: fill-box; transform-origin: center; animation: lab-shield .5s ease-out }
+.workshop-scene .heal-plus { animation: lab-heal 1.1s ease-out both }
+@keyframes lab-rotor { 50% { transform: scaleX(.2) } }
+@keyframes lab-pulse { to { opacity: .1; transform: scaleX(.7) } }
+@keyframes lab-deny { from { opacity: 0; transform: translateY(8px) } 15% { opacity: 1; transform: none } 75% { opacity: 1 } to { opacity: 0 } }
+@keyframes lab-belt { to { stroke-dashoffset: -32 } }
+@keyframes lab-zzz { 50% { transform: translateY(-6px); opacity: .5 } }
+@keyframes lab-jam { 30% { transform: rotate(14deg) } 60% { transform: rotate(-8deg) } }
+@keyframes lab-shake { 20%, 60% { transform: translateX(-7px) } 40%, 80% { transform: translateX(7px) } }
+@keyframes lab-alarm { to { opacity: .02 } }
+@keyframes lab-recoil { 25% { transform: translateX(-14px) } 50% { transform: translateX(6px) } }
+@keyframes lab-shield { from { transform: scale(1.25); stroke: #ffffff } }
+@keyframes lab-heal { from { opacity: 0; transform: translateY(14px) } 30% { opacity: 1 } to { opacity: 0; transform: translateY(-26px) } }
 @keyframes lab-highlight { from { color: #53ebbc; background: #244742 } }
 @keyframes lab-assemble { from { transform: translateY(-135px); opacity: 0 } 75% { transform: translateY(4px) } }
 @keyframes lab-shot { from { transform: translate(0,0) } 55% { transform: translate(165px,-33px) } 87% { opacity: 1 } to { transform: translate(279px,0); opacity: 0 } }
@@ -25,5 +52,5 @@
 @keyframes lab-coin { from { transform: translateY(-38px) rotateY(360deg) } }
 @media (prefers-reduced-motion: reduce) {
   .workshop-scene *, .object-workshop .object-card__value { animation: none !important; transition: none !important }
-  .workshop-scene .shot, .workshop-scene .charge-flash { opacity: 0 }
+  .workshop-scene .shot, .workshop-scene .charge-flash, .workshop-scene .heal-plus { opacity: 0 }
 }

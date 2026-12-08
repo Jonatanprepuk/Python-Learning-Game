@@ -77,7 +77,7 @@ export const WORLDS: WorldMeta[] = [
   {
     id: 'autonoma-system',
     title: 'Autonoma system',
-    tagline: 'Klasser, objekt och metoder. Bygg allt från en resultattavla till ett robotlopp.',
+    tagline: 'Klasser, objekt, metoder och arv. Bygg allt från en resultattavla till ett valv.',
     status: 'available'
   }
 ]
